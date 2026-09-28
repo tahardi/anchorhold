@@ -1,0 +1,199 @@
+"""CLI: index / search / get / status. Stdlib argparse to keep startup fast."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from . import config as config_mod
+from . import db as db_mod
+
+MAX_LOG_BYTES = 1_000_000
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="anchorhold", description="Search your Obsidian vault from the terminal")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_index = sub.add_parser("index", help="incrementally index the vault")
+    p_index.add_argument("--full", action="store_true", help="drop and rebuild the whole index")
+    p_index.add_argument("--quiet", action="store_true", help="print only when work happened (for cron)")
+
+    p_search = sub.add_parser("search", help="hybrid keyword+semantic search")
+    p_search.add_argument("query")
+    p_search.add_argument("-n", "--limit", type=int, default=None)
+    mode = p_search.add_mutually_exclusive_group()
+    mode.add_argument("--keyword", action="store_true", help="FTS5 only (fast, no model load)")
+    mode.add_argument("--semantic", action="store_true", help="vector only")
+    p_search.add_argument("--tag", action="append", default=[], help="filter by note tag (repeatable)")
+    p_search.add_argument("--chunks", action="store_true", help="return every matching chunk, not best-per-note")
+    p_search.add_argument("--json", action="store_true")
+
+    p_get = sub.add_parser("get", help="print a note (or one section) from the vault")
+    p_get.add_argument("path", help="vault-relative path (unique suffix ok)")
+    p_get.add_argument("--heading", help="only the section whose heading path contains this")
+    p_get.add_argument("--json", action="store_true")
+
+    p_status = sub.add_parser("status", help="index freshness and counts")
+    p_status.add_argument("--json", action="store_true")
+
+    p_write = sub.add_parser("write", help="create or update a note (guard-railed), then reindex")
+    p_write.add_argument("path", help="vault-relative path; .md added if missing")
+    p_write.add_argument("--content", help="note body (default: read from stdin)")
+    wmode = p_write.add_mutually_exclusive_group()
+    wmode.add_argument("--overwrite", action="store_true", help="replace an existing note")
+    wmode.add_argument("--append", action="store_true", help="append to the note (create if missing)")
+    p_write.add_argument("--no-index", action="store_true", help="skip the post-write reindex")
+
+    args = parser.parse_args(argv)
+    cfg = config_mod.load()
+
+    if args.command == "index":
+        return _cmd_index(cfg, args)
+    if args.command == "write":
+        return _cmd_write(cfg, args)
+    conn = db_mod.connect(cfg.db)
+    try:
+        if args.command == "search":
+            return _cmd_search(conn, cfg, args)
+        if args.command == "get":
+            return _cmd_get(conn, cfg, args)
+        if args.command == "status":
+            return _cmd_status(conn, cfg, args)
+    finally:
+        conn.close()
+    return 2
+
+
+def _cmd_index(cfg, args) -> int:
+    from . import indexer
+
+    _truncate_log()
+    conn = db_mod.connect(cfg.db)
+    try:
+        stats = indexer.run(conn, cfg, full=args.full)
+    finally:
+        conn.close()
+    for w in stats.warnings:
+        print(f"warning: {w}", file=sys.stderr)
+    if not args.quiet or stats.changed:
+        print(
+            f"indexed: +{stats.added} ~{stats.updated} -{stats.deleted} "
+            f"(unchanged {stats.unchanged}, chunks {stats.chunks}, embedded {stats.embedded})"
+        )
+    return 0
+
+
+def _cmd_write(cfg, args) -> int:
+    from . import indexer, writer
+
+    content = args.content if args.content is not None else sys.stdin.read()
+    mode = "overwrite" if args.overwrite else "append" if args.append else "create"
+    try:
+        result = writer.write_note(cfg, args.path, content, mode=mode)
+    except writer.WriteError as e:
+        print(f"rejected: {e}", file=sys.stderr)
+        return 1
+    verb = "created" if result.created else {"overwrite": "overwrote", "append": "appended"}[mode]
+    print(f"{verb}: {result.path}")
+    if args.no_index:
+        return 0
+    conn = db_mod.connect(cfg.db)
+    try:
+        stats = indexer.run(conn, cfg)
+    finally:
+        conn.close()
+    for w in stats.warnings:
+        print(f"warning: {w}", file=sys.stderr)
+    return 0
+
+
+def _cmd_search(conn, cfg, args) -> int:
+    from . import search as search_mod
+
+    mode = "keyword" if args.keyword else "semantic" if args.semantic else "hybrid"
+    results = search_mod.search(
+        conn,
+        args.query,
+        limit=args.limit or cfg.default_limit,
+        mode=mode,
+        tags=args.tag,
+        collapse=not args.chunks,
+    )
+    if args.json:
+        print(json.dumps([r.to_dict() for r in results], indent=2))
+        return 0
+    if not results:
+        print("no results")
+        return 1
+    for r in results:
+        loc = f"{r.path} § {r.heading_path}" if r.heading_path else r.path
+        print(f"{r.score:.4f}  {loc}  (~{r.token_estimate} tok, {'+'.join(r.sources)})")
+        print(f"        {r.snippet}")
+    return 0
+
+
+def _cmd_get(conn, cfg, args) -> int:
+    row = db_mod.get_note_by_path(conn, args.path)
+    if row is None:
+        print(f"note not found (or ambiguous suffix): {args.path}", file=sys.stderr)
+        return 1
+    chunks = db_mod.get_chunks(conn, row["id"])
+    if args.heading:
+        needle = args.heading.lower()
+        chunks = [c for c in chunks if needle in c["heading_path"].lower()]
+        if not chunks:
+            print(f"no section matching heading: {args.heading}", file=sys.stderr)
+            return 1
+
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "path": row["path"],
+                    "title": row["title"],
+                    "tags": json.loads(row["tags"]),
+                    "sections": [
+                        {"heading": c["heading_path"], "text": c["text"]} for c in chunks
+                    ],
+                },
+                indent=2,
+            )
+        )
+        return 0
+
+    print(f"# {row['title']}  ({row['path']})")
+    for c in chunks:
+        if c["heading_path"]:
+            print(f"\n{'#' * max(c['level'], 1)} {c['heading_path'].split(' > ')[-1]}")
+        if c["text"]:
+            print(c["text"])
+    return 0
+
+
+def _cmd_status(conn, cfg, args) -> int:
+    info = db_mod.status(conn)
+    info["vault"] = str(cfg.vault) if cfg.vault else None
+    info["vault_exists"] = bool(cfg.vault and cfg.vault.is_dir())
+    info["db"] = str(cfg.db)
+    if args.json:
+        print(json.dumps(info, indent=2))
+    else:
+        for k, v in info.items():
+            print(f"{k}: {v}")
+    return 0
+
+
+def _truncate_log() -> None:
+    log = Path("~/.local/state/anchorhold/cron.log").expanduser()
+    try:
+        if log.is_file() and log.stat().st_size > MAX_LOG_BYTES:
+            log.write_text(log.read_text()[-MAX_LOG_BYTES // 2 :])
+    except OSError:
+        pass
+
+
+if __name__ == "__main__":
+    sys.exit(main())

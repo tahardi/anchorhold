@@ -1,0 +1,12 @@
+# Ceilings for deps whose newest artifacts are quarantined by Socket-style
+# corporate PyPI firewalls. Harmless on the open internet.
+# Used automatically by `uv sync` (via tool.uv.constraint-dependencies mirror
+# in pyproject.toml); pass explicitly for tool installs:
+#   uv tool install --editable . -c constraints.txt
+tqdm<4.70
+onnxruntime<1.28
+uvicorn<=0.51.0
+huggingface-hub<=1.24.0
+filelock<=3.32.0
+fsspec<=2026.6.0
+cryptography<=49.0.0

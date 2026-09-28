@@ -1,0 +1,63 @@
+from __future__ import annotations
+
+import hashlib
+import math
+import shutil
+from pathlib import Path
+
+import pytest
+
+from anchorhold import db as db_mod
+from anchorhold.config import Config
+
+FIXTURES = Path(__file__).parent / "fixture_vault"
+
+
+class FakeEmbedder:
+    """Deterministic offline embedder: token-hash bag-of-words vectors.
+
+    Similar word sets produce similar vectors, so semantic-ish assertions
+    (shared vocabulary ranks closer) hold without a model download.
+    """
+
+    model_name = "fake-embedder-for-tests"
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        return [self._one(t) for t in texts]
+
+    def embed_one(self, text: str) -> list[float]:
+        return self._one(text)
+
+    @staticmethod
+    def _one(text: str) -> list[float]:
+        vec = [0.0] * db_mod.EMBEDDING_DIM
+        for token in text.lower().split():
+            h = int(hashlib.md5(token.encode()).hexdigest(), 16)
+            sign = 1.0 if (h >> 16) % 2 else -1.0  # signed hashing: collisions cancel
+            vec[h % db_mod.EMBEDDING_DIM] += sign
+        norm = math.sqrt(sum(v * v for v in vec)) or 1.0
+        return [v / norm for v in vec]
+
+
+@pytest.fixture
+def vault(tmp_path: Path) -> Path:
+    dest = tmp_path / "vault"
+    shutil.copytree(FIXTURES, dest)
+    return dest
+
+
+@pytest.fixture
+def config(vault: Path, tmp_path: Path) -> Config:
+    return Config(vault=vault, db=tmp_path / "index.db")
+
+
+@pytest.fixture
+def conn(config: Config):
+    c = db_mod.connect(config.db)
+    yield c
+    c.close()
+
+
+@pytest.fixture
+def embedder() -> FakeEmbedder:
+    return FakeEmbedder()

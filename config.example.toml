@@ -1,0 +1,11 @@
+# Copy to ~/.config/anchorhold/config.toml and set your vault path.
+# Env overrides: ANCHORHOLD_VAULT, ANCHORHOLD_DB
+
+vault = "~/obsidian/config/MyVault"
+# db defaults to ~/.local/state/anchorhold/index.db
+
+[index]
+exclude = [".obsidian", ".trash", ".git", ".smart-env"]
+
+[search]
+default_limit = 8

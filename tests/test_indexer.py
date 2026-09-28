@@ -1,0 +1,95 @@
+import os
+import time
+
+from anchorhold import db as db_mod
+from anchorhold import indexer
+
+
+def test_initial_index(conn, config, embedder):
+    stats = indexer.run(conn, config, embedder=embedder)
+    assert stats.added == 7
+    assert stats.deleted == 0
+    info = db_mod.status(conn)
+    assert info["notes"] == 7
+    assert info["chunks"] > 10
+    paths = {r["path"] for r in conn.execute("SELECT path FROM notes")}
+    assert "projects/docker-setup.md" in paths
+    assert not any(".obsidian" in p or ".trash" in p for p in paths)
+
+
+def test_reindex_noop(conn, config, embedder):
+    indexer.run(conn, config, embedder=embedder)
+    stats = indexer.run(conn, config, embedder=embedder)
+    assert stats.added == 0 and stats.updated == 0 and stats.deleted == 0
+    assert stats.unchanged == 7
+    assert not stats.changed
+
+
+def test_modify_note(conn, config, embedder):
+    indexer.run(conn, config, embedder=embedder)
+    note = config.vault / "recipes.md"
+    note.write_text(note.read_text() + "\n## Tea\n\nSteep 3 minutes.\n")
+    os.utime(note, (time.time() + 1, time.time() + 1))
+    stats = indexer.run(conn, config, embedder=embedder)
+    assert stats.updated == 1 and stats.added == 0
+    rows = conn.execute(
+        "SELECT c.* FROM chunks c JOIN notes n ON n.id=c.note_id WHERE n.path='recipes.md'"
+    ).fetchall()
+    assert any("Tea" in r["heading_path"] for r in rows)
+
+
+def test_touch_without_content_change(conn, config, embedder):
+    indexer.run(conn, config, embedder=embedder)
+    note = config.vault / "recipes.md"
+    os.utime(note, (time.time() + 5, time.time() + 5))
+    stats = indexer.run(conn, config, embedder=embedder)
+    assert stats.updated == 0 and stats.unchanged == 7
+
+
+def test_delete_note_prunes(conn, config, embedder):
+    indexer.run(conn, config, embedder=embedder)
+    (config.vault / "recipes.md").unlink()
+    stats = indexer.run(conn, config, embedder=embedder)
+    assert stats.deleted == 1
+    assert conn.execute("SELECT COUNT(*) c FROM notes WHERE path='recipes.md'").fetchone()["c"] == 0
+    orphans = conn.execute(
+        "SELECT COUNT(*) c FROM chunks WHERE note_id NOT IN (SELECT id FROM notes)"
+    ).fetchone()["c"]
+    assert orphans == 0
+    if db_mod.has_vec(conn):
+        vec_orphans = conn.execute(
+            "SELECT COUNT(*) c FROM chunks_vec WHERE rowid NOT IN (SELECT id FROM chunks)"
+        ).fetchone()["c"]
+        assert vec_orphans == 0
+
+
+def test_rename_note(conn, config, embedder):
+    indexer.run(conn, config, embedder=embedder)
+    (config.vault / "recipes.md").rename(config.vault / "cooking.md")
+    stats = indexer.run(conn, config, embedder=embedder)
+    assert stats.added == 1 and stats.deleted == 1
+    paths = {r["path"] for r in conn.execute("SELECT path FROM notes")}
+    assert "cooking.md" in paths and "recipes.md" not in paths
+
+
+def test_missing_vault_noop(conn, config, embedder):
+    config.vault = config.vault / "does-not-exist"
+    stats = indexer.run(conn, config, embedder=embedder)
+    assert not stats.changed
+    assert any("vault not found" in w for w in stats.warnings)
+
+
+def test_tags_and_title_extracted(conn, config, embedder):
+    indexer.run(conn, config, embedder=embedder)
+    row = conn.execute("SELECT * FROM notes WHERE path='projects/docker-setup.md'").fetchone()
+    assert row["title"] == "Docker Setup Guide"
+    assert "docker" in row["tags"] and "infra" in row["tags"]
+    assert "container-setup" in row["aliases"]
+
+
+def test_embeddings_written(conn, config, embedder):
+    if not db_mod.has_vec(conn):
+        return
+    stats = indexer.run(conn, config, embedder=embedder)
+    assert stats.embedded > 0
+    assert db_mod.unembedded_chunk_ids(conn) == []

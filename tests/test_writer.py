@@ -1,0 +1,116 @@
+import pytest
+
+from anchorhold import indexer, writer
+
+
+def test_create_note(config):
+    res = writer.write_note(config, "inbox/idea.md", "# Idea\n\nBody.\n")
+    assert res.created
+    assert res.path == "inbox/idea.md"
+    assert (config.vault / "inbox/idea.md").read_text() == "# Idea\n\nBody.\n"
+
+
+def test_md_suffix_added(config):
+    res = writer.write_note(config, "quick-note", "hi")
+    assert res.path == "quick-note.md"
+    assert (config.vault / "quick-note.md").is_file()
+
+
+def test_create_conflict(config):
+    with pytest.raises(writer.WriteError, match="already exists"):
+        writer.write_note(config, "recipes.md", "x")
+
+
+def test_overwrite(config):
+    res = writer.write_note(config, "recipes.md", "# New\n", mode="overwrite")
+    assert not res.created
+    assert (config.vault / "recipes.md").read_text() == "# New\n"
+
+
+def test_append(config):
+    orig = (config.vault / "recipes.md").read_text()
+    writer.write_note(config, "recipes.md", "## Tea\n\nSteep 3 minutes.\n", mode="append")
+    text = (config.vault / "recipes.md").read_text()
+    assert text.startswith(orig)
+    assert text.endswith("## Tea\n\nSteep 3 minutes.\n")
+
+
+def test_append_adds_separating_newline(config):
+    (config.vault / "stub.md").write_text("no trailing newline")
+    writer.write_note(config, "stub.md", "more", mode="append")
+    assert (config.vault / "stub.md").read_text() == "no trailing newline\nmore"
+
+
+def test_append_creates_missing(config):
+    res = writer.write_note(config, "brand-new.md", "x", mode="append")
+    assert res.created
+
+
+def test_unknown_mode(config):
+    with pytest.raises(writer.WriteError, match="unknown mode"):
+        writer.write_note(config, "x.md", "x", mode="replace")
+
+
+def test_absolute_path_rejected(config, tmp_path):
+    with pytest.raises(writer.WriteError, match="absolute"):
+        writer.write_note(config, str(tmp_path / "outside.md"), "x")
+
+
+def test_parent_traversal_rejected(config):
+    for bad in ("../outside.md", "a/../../outside.md", ".."):
+        with pytest.raises(writer.WriteError):
+            writer.write_note(config, bad, "x")
+    assert not (config.vault.parent / "outside.md").exists()
+
+
+def test_hidden_rejected(config):
+    for bad in (".obsidian/snippet.md", "notes/.hidden.md"):
+        with pytest.raises(writer.WriteError, match="hidden"):
+            writer.write_note(config, bad, "x")
+
+
+def test_excluded_dir_rejected(config):
+    config.exclude.append("archive")
+    with pytest.raises(writer.WriteError, match="excluded"):
+        writer.write_note(config, "archive/old.md", "x")
+
+
+def test_non_md_rejected(config):
+    with pytest.raises(writer.WriteError, match="only .md"):
+        writer.write_note(config, "script.sh", "x")
+
+
+def test_symlink_escape_rejected(config, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (config.vault / "link").symlink_to(outside)
+    with pytest.raises(writer.WriteError, match="symlink"):
+        writer.write_note(config, "link/note.md", "x")
+    assert not (outside / "note.md").exists()
+
+
+def test_directory_target_rejected(config):
+    (config.vault / "weird.md").mkdir()
+    with pytest.raises(writer.WriteError, match="not a note"):
+        writer.write_note(config, "weird.md", "x")
+
+
+def test_empty_path_rejected(config):
+    for bad in ("", "  ", "."):
+        with pytest.raises(writer.WriteError, match="empty"):
+            writer.write_note(config, bad, "x")
+
+
+def test_missing_vault_rejected(config):
+    config.vault = config.vault / "does-not-exist"
+    with pytest.raises(writer.WriteError, match="vault not found"):
+        writer.write_note(config, "x.md", "x")
+
+
+def test_written_note_is_indexed(conn, config, embedder):
+    indexer.run(conn, config, embedder=embedder)
+    writer.write_note(config, "inbox/kv-cache.md", "# KV Cache\n\nNotes about caching.\n")
+    stats = indexer.run(conn, config, embedder=embedder)
+    assert stats.added == 1
+    paths = {r["path"] for r in conn.execute("SELECT path FROM notes")}
+    assert "inbox/kv-cache.md" in paths

@@ -9,6 +9,8 @@ from pathlib import Path
 
 from . import config as config_mod
 from . import db as db_mod
+from .chunker import sections
+from .reader import read_note
 
 MAX_LOG_BYTES = 1_000_000
 
@@ -140,24 +142,23 @@ def _cmd_get(conn, cfg, args) -> int:
     if row is None:
         print(f"note not found (or ambiguous suffix): {args.path}", file=sys.stderr)
         return 1
-    chunks = db_mod.get_chunks(conn, row["id"])
-    if args.heading:
-        needle = args.heading.lower()
-        chunks = [c for c in chunks if needle in c["heading_path"].lower()]
-        if not chunks:
-            print(f"no section matching heading: {args.heading}", file=sys.stderr)
-            return 1
+
+    text = read_note(cfg.vault, row["path"], args.heading)
+    if text is None:
+        print(f"no section matching heading: {args.heading}", file=sys.stderr)
+        return 1
 
     if args.json:
+        needle = (args.heading or "").lower()
+        raw = (cfg.vault / row["path"]).read_text(encoding="utf-8")
+        matched = [s for s in sections(raw) if needle in s[0].lower()]
         print(
             json.dumps(
                 {
                     "path": row["path"],
                     "title": row["title"],
                     "tags": json.loads(row["tags"]),
-                    "sections": [
-                        {"heading": c["heading_path"], "text": c["text"]} for c in chunks
-                    ],
+                    "sections": [{"heading": s[0], "text": s[4]} for s in matched],
                 },
                 indent=2,
             )
@@ -165,11 +166,7 @@ def _cmd_get(conn, cfg, args) -> int:
         return 0
 
     print(f"# {row['title']}  ({row['path']})")
-    for c in chunks:
-        if c["heading_path"]:
-            print(f"\n{'#' * max(c['level'], 1)} {c['heading_path'].split(' > ')[-1]}")
-        if c["text"]:
-            print(c["text"])
+    sys.stdout.write(text)
     return 0
 
 

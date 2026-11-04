@@ -249,12 +249,6 @@ def get_note_by_path(conn: sqlite3.Connection, path: str) -> sqlite3.Row | None:
     return rows[0] if len(rows) == 1 else None
 
 
-def get_chunks(conn: sqlite3.Connection, note_id: int) -> list[sqlite3.Row]:
-    return conn.execute(
-        "SELECT * FROM chunks WHERE note_id=? ORDER BY seq", (note_id,)
-    ).fetchall()
-
-
 def status(conn: sqlite3.Connection) -> dict:
     n = conn.execute("SELECT COUNT(*) c FROM notes").fetchone()["c"]
     c = conn.execute("SELECT COUNT(*) c FROM chunks").fetchone()["c"]

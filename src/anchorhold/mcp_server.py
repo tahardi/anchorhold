@@ -13,6 +13,7 @@ from mcp.server.fastmcp import FastMCP
 from . import config as config_mod
 from . import db as db_mod
 from .embedder import Embedder
+from .reader import read_note
 
 mcp = FastMCP("anchorhold")
 _cfg = None
@@ -56,18 +57,12 @@ def anchorhold_get_note(path: str, heading: str | None = None) -> str:
     row = db_mod.get_note_by_path(conn, path)
     if row is None:
         return f"note not found (or ambiguous suffix): {path}"
-    chunks = db_mod.get_chunks(conn, row["id"])
-    if heading:
-        chunks = [c for c in chunks if heading.lower() in c["heading_path"].lower()]
-        if not chunks:
-            return f"no section matching heading: {heading}"
-    parts = [f"# {row['title']}  ({row['path']})"]
-    for c in chunks:
-        if c["heading_path"]:
-            parts.append(f"\n{'#' * max(c['level'], 1)} {c['heading_path'].split(' > ')[-1]}")
-        if c["text"]:
-            parts.append(c["text"])
-    return "\n".join(parts)
+
+    text = read_note(_cfg.vault, row["path"], heading)
+    if text is None:
+        return f"no section matching heading: {heading}"
+
+    return f"# {row['title']}  ({row['path']})\n{text}"
 
 
 @mcp.tool()

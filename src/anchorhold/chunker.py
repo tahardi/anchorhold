@@ -41,7 +41,7 @@ def strip_frontmatter(lines: list[str]) -> int:
     return 0  # unterminated frontmatter: treat as content
 
 
-def chunk(text: str) -> list[Chunk]:
+def sections(text: str) -> list[tuple[str, int, int, int, str]]:
     lines = text.splitlines()
     start = strip_frontmatter(lines)
 
@@ -86,9 +86,13 @@ def chunk(text: str) -> list[Chunk]:
         cur_lines = []
 
     flush(len(lines))
+    return sections
 
+
+def chunk(text: str) -> list[Chunk]:
+    lines = text.splitlines()
     chunks: list[Chunk] = []
-    for heading_path, level, start_line, end_line, body in sections:  # type: ignore[misc]
+    for heading_path, level, start_line, end_line, body in sections(text):
         for part in _split_large(body):
             chunks.append(
                 Chunk(

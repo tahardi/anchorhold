@@ -12,8 +12,11 @@ def read_note(vault: Path, path: str, heading: str | None = None) -> str | None:
 
     needle = heading.lower()
     lines = text.splitlines()
-    spans = [(start, end) for title, _, start, end, _ in sections(text) if needle in title.lower()]
-    if not spans:
+    found = sections(text)
+    matched = [(start, end) for title, _, start, end, _ in found if title and needle in title.lower()]
+    if not matched:
         return None
 
+    leading = [(start, end) for title, _, start, end, _ in found if not title]
+    spans = leading + matched
     return "\n".join("\n".join(lines[start - 1 : end]) for start, end in spans)

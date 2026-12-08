@@ -35,7 +35,10 @@ def main(argv: list[str] | None = None) -> int:
 
     p_get = sub.add_parser("get", help="print a note (or one section) from the vault")
     p_get.add_argument("path", help="vault-relative path (unique suffix ok)")
-    p_get.add_argument("--heading", help="only the section whose heading path contains this")
+    p_get.add_argument(
+        "--heading",
+        help="only the section whose heading path contains this, plus any text above the first heading",
+    )
     p_get.add_argument("--json", action="store_true")
 
     p_status = sub.add_parser("status", help="index freshness and counts")
@@ -143,7 +146,12 @@ def _cmd_get(conn, cfg, args) -> int:
         print(f"note not found (or ambiguous suffix): {args.path}", file=sys.stderr)
         return 1
 
-    text = read_note(cfg.vault, row["path"], args.heading)
+    try:
+        text = read_note(cfg.vault, row["path"], args.heading)
+    except FileNotFoundError:
+        print(f"note not found (or ambiguous suffix): {args.path}", file=sys.stderr)
+        return 1
+
     if text is None:
         print(f"no section matching heading: {args.heading}", file=sys.stderr)
         return 1
@@ -151,7 +159,7 @@ def _cmd_get(conn, cfg, args) -> int:
     if args.json:
         needle = (args.heading or "").lower()
         raw = (cfg.vault / row["path"]).read_text(encoding="utf-8")
-        matched = [s for s in sections(raw) if needle in s[0].lower()]
+        matched = [s for s in sections(raw) if not s[0] or needle in s[0].lower()]
         print(
             json.dumps(
                 {
@@ -166,6 +174,10 @@ def _cmd_get(conn, cfg, args) -> int:
         return 0
 
     print(f"# {row['title']}  ({row['path']})")
+    tags = json.loads(row["tags"])
+    if tags:
+        print(f"tags: {', '.join(tags)}")
+
     sys.stdout.write(text)
     return 0
 

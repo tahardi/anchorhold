@@ -51,18 +51,29 @@ def anchorhold_search(query: str, limit: int = 8, mode: str = "hybrid", tags: li
 def anchorhold_get_note(path: str, heading: str | None = None) -> str:
     """Fetch full text of one note by vault-relative path (unique suffix ok).
 
-    Pass heading to fetch only the section whose heading path contains it.
+    Pass heading to fetch only the section whose heading path contains it,
+    plus any text above the note's first heading. A tags: line follows the
+    header when the note has tags.
     """
     conn = _get_conn()
     row = db_mod.get_note_by_path(conn, path)
     if row is None:
         return f"note not found (or ambiguous suffix): {path}"
 
-    text = read_note(_cfg.vault, row["path"], heading)
+    try:
+        text = read_note(_cfg.vault, row["path"], heading)
+    except FileNotFoundError:
+        return f"note not found (or ambiguous suffix): {path}"
+
     if text is None:
         return f"no section matching heading: {heading}"
 
-    return f"# {row['title']}  ({row['path']})\n{text}"
+    header = f"# {row['title']}  ({row['path']})"
+    tags = json.loads(row["tags"])
+    if tags:
+        header += f"\ntags: {', '.join(tags)}"
+
+    return f"{header}\n{text}"
 
 
 @mcp.tool()

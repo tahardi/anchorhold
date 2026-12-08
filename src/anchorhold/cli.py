@@ -146,7 +146,12 @@ def _cmd_get(conn, cfg, args) -> int:
         print(f"note not found (or ambiguous suffix): {args.path}", file=sys.stderr)
         return 1
 
-    text = read_note(cfg.vault, row["path"], args.heading)
+    try:
+        text = read_note(cfg.vault, row["path"], args.heading)
+    except FileNotFoundError:
+        print(f"note not found (or ambiguous suffix): {args.path}", file=sys.stderr)
+        return 1
+
     if text is None:
         print(f"no section matching heading: {args.heading}", file=sys.stderr)
         return 1

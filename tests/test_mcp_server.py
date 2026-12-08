@@ -102,3 +102,27 @@ def test_cmd_get_json_keeps_leading_section(indexed, vm_note: str, vm_marker: st
     assert "xena-vm" in got["tags"]
     assert [s["heading"] for s in got["sections"]] == ["", "Release Steps"]
     assert got["sections"][0]["text"] == vm_marker
+
+
+def test_anchorhold_get_note_missing_file(indexed, vault: Path, vm_note: str):
+    # given
+    (vault / vm_note).unlink()
+
+    # when
+    got = mcp_server.anchorhold_get_note(vm_note)
+
+    # then
+    assert got == f"note not found (or ambiguous suffix): {vm_note}"
+
+
+def test_cmd_get_missing_file(indexed, vault: Path, vm_note: str, config, capsys):
+    # given
+    (vault / vm_note).unlink()
+    args = argparse.Namespace(path=vm_note, heading=None, json=False)
+
+    # when
+    code = cli._cmd_get(indexed, config, args)
+
+    # then
+    assert code == 1
+    assert capsys.readouterr().err == f"note not found (or ambiguous suffix): {vm_note}\n"

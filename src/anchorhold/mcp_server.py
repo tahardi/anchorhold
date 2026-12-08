@@ -60,7 +60,11 @@ def anchorhold_get_note(path: str, heading: str | None = None) -> str:
     if row is None:
         return f"note not found (or ambiguous suffix): {path}"
 
-    text = read_note(_cfg.vault, row["path"], heading)
+    try:
+        text = read_note(_cfg.vault, row["path"], heading)
+    except FileNotFoundError:
+        return f"note not found (or ambiguous suffix): {path}"
+
     if text is None:
         return f"no section matching heading: {heading}"
 

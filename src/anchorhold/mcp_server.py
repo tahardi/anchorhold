@@ -62,7 +62,12 @@ def anchorhold_get_note(path: str, heading: str | None = None) -> str:
     if text is None:
         return f"no section matching heading: {heading}"
 
-    return f"# {row['title']}  ({row['path']})\n{text}"
+    header = f"# {row['title']}  ({row['path']})"
+    tags = json.loads(row["tags"])
+    if tags:
+        header += f"\ntags: {', '.join(tags)}"
+
+    return f"{header}\n{text}"
 
 
 @mcp.tool()

@@ -151,7 +151,7 @@ def _cmd_get(conn, cfg, args) -> int:
     if args.json:
         needle = (args.heading or "").lower()
         raw = (cfg.vault / row["path"]).read_text(encoding="utf-8")
-        matched = [s for s in sections(raw) if needle in s[0].lower()]
+        matched = [s for s in sections(raw) if not s[0] or needle in s[0].lower()]
         print(
             json.dumps(
                 {
@@ -166,6 +166,10 @@ def _cmd_get(conn, cfg, args) -> int:
         return 0
 
     print(f"# {row['title']}  ({row['path']})")
+    tags = json.loads(row["tags"])
+    if tags:
+        print(f"tags: {', '.join(tags)}")
+
     sys.stdout.write(text)
     return 0
 

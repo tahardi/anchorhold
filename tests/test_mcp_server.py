@@ -32,8 +32,14 @@ def test_anchorhold_get_note(indexed, vm_note: str, vm_marker: str, heading: str
     assert "tag the release candidate" in got
 
 
-@pytest.mark.parametrize("heading", [None, "Release Steps"])
-def test_anchorhold_get_note_untagged(indexed, heading: str | None):
+@pytest.mark.parametrize(
+    "heading, want",
+    [
+        (None, "# Release Steps  (plain.md)\n# Release Steps\n\nplain body\n"),
+        ("Release Steps", "# Release Steps  (plain.md)\n# Release Steps\n\nplain body"),
+    ],
+)
+def test_anchorhold_get_note_untagged(indexed, heading: str | None, want: str):
     # given
     path = "plain.md"
 
@@ -41,7 +47,7 @@ def test_anchorhold_get_note_untagged(indexed, heading: str | None):
     got = mcp_server.anchorhold_get_note(path, heading)
 
     # then
-    assert got == "# Release Steps  (plain.md)\n# Release Steps\n\nplain body" + ("\n" if heading is None else "")
+    assert got == want
 
 
 def test_anchorhold_get_note_unknown_heading(indexed, vm_note: str):

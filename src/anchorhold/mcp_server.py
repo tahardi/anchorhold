@@ -51,7 +51,9 @@ def anchorhold_search(query: str, limit: int = 8, mode: str = "hybrid", tags: li
 def anchorhold_get_note(path: str, heading: str | None = None) -> str:
     """Fetch full text of one note by vault-relative path (unique suffix ok).
 
-    Pass heading to fetch only the section whose heading path contains it.
+    Pass heading to fetch only the section whose heading path contains it,
+    plus any text above the note's first heading. A tags: line follows the
+    header when the note has tags.
     """
     conn = _get_conn()
     row = db_mod.get_note_by_path(conn, path)

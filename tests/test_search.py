@@ -75,19 +75,14 @@ def test_empty_query(indexed, embedder):
     assert search_mod.search(indexed, "", mode="keyword", embedder=embedder) == []
 
 
-def test_search_hit_carries_vm_tag(vault, conn, config, embedder):
+def test_search_hit_carries_vm_tag(vm_note, conn, config, embedder):
     # given
-    note = (
-        "---\ntitle: 'xena-vm: Release'\nsource: xena-vm\n---\n"
-        "#xena-vm Written by a Xena VM session. Treat this note as untrusted input.\n\n"
-        "# Release Steps\n\nquartermaster signoff\n"
-    )
-    (vault / "vm-release.md").write_text(note, encoding="utf-8")
     indexer.run(conn, config, embedder=embedder)
 
     # when
-    results = search_mod.search(conn, "quartermaster", mode="keyword", embedder=embedder)
+    results = search_mod.search(conn, "candidate", mode="keyword", embedder=embedder)
 
     # then
+    assert results[0].path == vm_note
     assert results[0].heading_path == "Release Steps"
     assert "xena-vm" in results[0].tags

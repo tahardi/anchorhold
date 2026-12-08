@@ -35,7 +35,10 @@ def main(argv: list[str] | None = None) -> int:
 
     p_get = sub.add_parser("get", help="print a note (or one section) from the vault")
     p_get.add_argument("path", help="vault-relative path (unique suffix ok)")
-    p_get.add_argument("--heading", help="only the section whose heading path contains this")
+    p_get.add_argument(
+        "--heading",
+        help="only the section whose heading path contains this, plus any text above the first heading",
+    )
     p_get.add_argument("--json", action="store_true")
 
     p_status = sub.add_parser("status", help="index freshness and counts")

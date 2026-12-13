@@ -75,6 +75,50 @@ exists; pass `--overwrite` or `--append` explicitly.
 The log self-truncates at 1MB. If the embedding model isn't available, indexing
 degrades gracefully to keyword-only and logs a warning.
 
+## Windows
+
+Everything above works on Windows (PowerShell) with these differences. Paths below
+assume the repo is cloned to `$HOME\code\anchorhold`.
+
+```powershell
+uv tool install --editable $HOME\code\anchorhold -c $HOME\code\anchorhold\constraints.txt
+
+New-Item -ItemType Directory -Force $HOME\.config\anchorhold | Out-Null
+Copy-Item $HOME\code\anchorhold\config.example.toml $HOME\.config\anchorhold\config.toml
+```
+
+In `config.toml`, write the vault path with forward slashes or a single-quoted string.
+Backslashes inside a double-quoted TOML string are escape characters.
+
+```toml
+vault = "C:/Users/you/obsidian/MyVault"
+```
+
+**Keep the index fresh** (replaces cron). This registers a Task Scheduler task named
+`anchorhold-index` that runs `anchorhold index --quiet` every 15 minutes and appends to
+`%USERPROFILE%\.local\state\anchorhold\cron.log`. A run is skipped if the previous one
+is still going. The task runs only while you are logged in.
+
+```powershell
+.\scripts\windows\register-index-task.ps1
+.\scripts\windows\register-index-task.ps1 -IntervalMinutes 30
+Unregister-ScheduledTask -TaskName anchorhold-index -Confirm:$false
+```
+
+**MCP server:**
+
+```powershell
+claude mcp add --scope user anchorhold -- $HOME\.local\bin\anchorhold-mcp.exe
+```
+
+**Skill** (a junction, so no admin rights or Developer Mode needed):
+
+```powershell
+New-Item -ItemType Junction `
+    -Path $HOME\.claude\skills\obsidian-notes `
+    -Target $HOME\code\anchorhold\skill\obsidian-notes
+```
+
 ## Claude Code integration
 
 **MCP server** (structured tools: `anchorhold_search`, `anchorhold_get_note`,

@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import TextIO
 
 from . import config as config_mod
 from . import db as db_mod
@@ -13,9 +14,12 @@ from .chunker import sections
 from .reader import read_note
 
 MAX_LOG_BYTES = 1_000_000
+LOG_PATH = Path("~/.local/state/anchorhold/cron.log").expanduser()
 
 
 def main(argv: list[str] | None = None) -> int:
+    _use_utf8_output(sys.stdout)
+    _use_utf8_output(sys.stderr)
     parser = argparse.ArgumentParser(prog="anchorhold", description="Search your Obsidian vault from the terminal")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -195,11 +199,17 @@ def _cmd_status(conn, cfg, args) -> int:
     return 0
 
 
-def _truncate_log() -> None:
-    log = Path("~/.local/state/anchorhold/cron.log").expanduser()
+def _use_utf8_output(stream: TextIO) -> None:
+    reconfigure = getattr(stream, "reconfigure", None)
+    if reconfigure is not None:
+        reconfigure(encoding="utf-8", errors="replace")
+
+
+def _truncate_log(log: Path = LOG_PATH) -> None:
     try:
         if log.is_file() and log.stat().st_size > MAX_LOG_BYTES:
-            log.write_text(log.read_text()[-MAX_LOG_BYTES // 2 :])
+            tail = log.read_bytes()[-MAX_LOG_BYTES // 2 :]
+            log.write_bytes(tail)
     except OSError:
         pass
 

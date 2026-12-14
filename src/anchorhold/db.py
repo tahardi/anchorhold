@@ -201,7 +201,7 @@ def replace_chunks(conn: sqlite3.Connection, note_id: int, rows: list[dict]) -> 
 def insert_embeddings(conn: sqlite3.Connection, ids: list[int], vectors: list[list[float]]) -> None:
     conn.executemany(
         "INSERT INTO chunks_vec(rowid, embedding) VALUES(?, ?)",
-        [(i, serialize_f32(v)) for i, v in zip(ids, vectors)],
+        [(i, serialize_f32(v)) for i, v in zip(ids, vectors, strict=False)],
     )
 
 

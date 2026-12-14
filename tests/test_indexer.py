@@ -32,9 +32,7 @@ def test_modify_note(conn, config, embedder):
     os.utime(note, (time.time() + 1, time.time() + 1))
     stats = indexer.run(conn, config, embedder=embedder)
     assert stats.updated == 1 and stats.added == 0
-    rows = conn.execute(
-        "SELECT c.* FROM chunks c JOIN notes n ON n.id=c.note_id WHERE n.path='recipes.md'"
-    ).fetchall()
+    rows = conn.execute("SELECT c.* FROM chunks c JOIN notes n ON n.id=c.note_id WHERE n.path='recipes.md'").fetchall()
     assert any("Tea" in r["heading_path"] for r in rows)
 
 
@@ -52,9 +50,7 @@ def test_delete_note_prunes(conn, config, embedder):
     stats = indexer.run(conn, config, embedder=embedder)
     assert stats.deleted == 1
     assert conn.execute("SELECT COUNT(*) c FROM notes WHERE path='recipes.md'").fetchone()["c"] == 0
-    orphans = conn.execute(
-        "SELECT COUNT(*) c FROM chunks WHERE note_id NOT IN (SELECT id FROM notes)"
-    ).fetchone()["c"]
+    orphans = conn.execute("SELECT COUNT(*) c FROM chunks WHERE note_id NOT IN (SELECT id FROM notes)").fetchone()["c"]
     assert orphans == 0
     if db_mod.has_vec(conn):
         vec_orphans = conn.execute(

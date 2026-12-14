@@ -243,9 +243,7 @@ def get_note_by_path(conn: sqlite3.Connection, path: str) -> sqlite3.Row | None:
     row = conn.execute("SELECT * FROM notes WHERE path=?", (path,)).fetchone()
     if row:
         return row
-    rows = conn.execute(
-        "SELECT * FROM notes WHERE path LIKE ? ORDER BY path", (f"%{path}",)
-    ).fetchall()
+    rows = conn.execute("SELECT * FROM notes WHERE path LIKE ? ORDER BY path", (f"%{path}",)).fetchall()
     return rows[0] if len(rows) == 1 else None
 
 

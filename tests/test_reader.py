@@ -56,7 +56,7 @@ def test_read_note(tmp_path: Path, heading: str | None, want: str | None):
 def test_read_note_large_section_has_no_overlap(vault: Path):
     # given
     raw = (vault / "huge-note.md").read_text(encoding="utf-8")
-    section = raw[raw.index("## One Giant Section"):].rstrip("\n")
+    section = raw[raw.index("## One Giant Section") :].rstrip("\n")
 
     # when
     whole = read_note(vault, "huge-note.md")

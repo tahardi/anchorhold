@@ -48,9 +48,7 @@ def run(
     embedder = embedder or Embedder()
     stored_model = db.get_meta(conn, "model")
     if stored_model and stored_model != embedder.model_name and not full:
-        stats.warnings.append(
-            f"embedding model changed ({stored_model} -> {embedder.model_name}); run `index --full`"
-        )
+        stats.warnings.append(f"embedding model changed ({stored_model} -> {embedder.model_name}); run `index --full`")
         return stats
 
     if full:
@@ -135,9 +133,7 @@ def run(
     return stats
 
 
-def _embed_pending(
-    conn: Connection, embedder: Embedder, pending: list[tuple[int, str]], stats: IndexStats
-) -> None:
+def _embed_pending(conn: Connection, embedder: Embedder, pending: list[tuple[int, str]], stats: IndexStats) -> None:
     for i in range(0, len(pending), 512):
         batch = pending[i : i + 512]
         vectors = embedder.embed([t for _, t in batch])

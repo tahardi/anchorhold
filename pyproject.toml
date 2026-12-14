@@ -5,23 +5,23 @@ description = "Index an Obsidian vault into SQLite (FTS5 + local embeddings) so 
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "fastembed>=0.7,<0.9",
+    "fastembed>=0.7,<0.11",
     "sqlite-vec>=0.1.6",
     "pyyaml>=6",
-    "mcp>=1.2,<1.28",
+    "mcp>=1.2,<1.31",
 ]
 
 # Ceilings for transitive deps whose newest artifacts are quarantined by
 # corporate PyPI firewalls (Socket); harmless elsewhere.
 [tool.uv]
-constraint-dependencies = ["tqdm<4.70", "onnxruntime<1.28", "uvicorn<=0.51.0", "huggingface-hub<=1.24.0", "filelock<=3.32.0", "fsspec<=2026.6.0", "cryptography<=49.0.0"]
+constraint-dependencies = ["tqdm<4.70", "onnxruntime<1.28", "uvicorn<=0.51.0", "huggingface-hub<=1.24.0", "filelock<=4.3.0", "fsspec<=2026.6.0", "cryptography<=50.0.0"]
 
 [project.scripts]
 anchorhold = "anchorhold.cli:main"
 anchorhold-mcp = "anchorhold.mcp_server:main"
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "pip-audit>=2.7"]
 
 [build-system]
 requires = ["hatchling"]

@@ -201,7 +201,7 @@ def replace_chunks(conn: sqlite3.Connection, note_id: int, rows: list[dict]) -> 
 def insert_embeddings(conn: sqlite3.Connection, ids: list[int], vectors: list[list[float]]) -> None:
     conn.executemany(
         "INSERT INTO chunks_vec(rowid, embedding) VALUES(?, ?)",
-        [(i, serialize_f32(v)) for i, v in zip(ids, vectors)],
+        [(i, serialize_f32(v)) for i, v in zip(ids, vectors, strict=True)],
     )
 
 
@@ -243,9 +243,7 @@ def get_note_by_path(conn: sqlite3.Connection, path: str) -> sqlite3.Row | None:
     row = conn.execute("SELECT * FROM notes WHERE path=?", (path,)).fetchone()
     if row:
         return row
-    rows = conn.execute(
-        "SELECT * FROM notes WHERE path LIKE ? ORDER BY path", (f"%{path}",)
-    ).fetchall()
+    rows = conn.execute("SELECT * FROM notes WHERE path LIKE ? ORDER BY path", (f"%{path}",)).fetchall()
     return rows[0] if len(rows) == 1 else None
 
 

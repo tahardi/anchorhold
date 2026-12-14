@@ -11,7 +11,8 @@ def test_real_model_embeds_384():
 
 @pytest.mark.slow
 def test_real_model_semantic_neighbors(conn, config):
-    from anchorhold import indexer, search as search_mod
+    from anchorhold import indexer
+    from anchorhold import search as search_mod
 
     e = Embedder()
     indexer.run(conn, config, embedder=e)

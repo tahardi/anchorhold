@@ -39,9 +39,7 @@ def anchorhold_search(query: str, limit: int = 8, mode: str = "hybrid", tags: li
     """
     from . import search as search_mod
 
-    results = search_mod.search(
-        _get_conn(), query, limit=limit, mode=mode, tags=tags or [], embedder=_embedder
-    )
+    results = search_mod.search(_get_conn(), query, limit=limit, mode=mode, tags=tags or [], embedder=_embedder)
     if not results:
         return "no results"
     return json.dumps([r.to_dict() for r in results], indent=2)

@@ -105,7 +105,7 @@ def run(
                 indexed_at=time.time(),
             )
             chunk_ids = db.replace_chunks(conn, note_id, rows)
-        for cid, c in zip(chunk_ids, chunks, strict=False):
+        for cid, c in zip(chunk_ids, chunks, strict=True):
             if c.text.strip():
                 prefix = f"{parsed.title} > {c.heading_path}" if c.heading_path else parsed.title
                 pending_embed.append((cid, f"{prefix}\n{c.text}"))

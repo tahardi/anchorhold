@@ -25,15 +25,16 @@ that actually prune the index.
 Requires Python ≥3.11 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-git clone <this-repo> ~/Documents/code/python/anchorhold   # anywhere works
-uv tool install --editable ~/Documents/code/python/anchorhold -c ~/Documents/code/python/anchorhold/constraints.txt
+git clone <this-repo> anchorhold   # clone anywhere; later steps run from this folder
+cd anchorhold
+uv tool install --editable . -c constraints.txt
 ```
 
 Configure your vault location:
 
 ```bash
 mkdir -p ~/.config/anchorhold
-cp ~/Documents/code/python/anchorhold/config.example.toml ~/.config/anchorhold/config.toml
+cp config.example.toml ~/.config/anchorhold/config.toml
 $EDITOR ~/.config/anchorhold/config.toml   # set vault = "..."
 ```
 
@@ -81,13 +82,13 @@ degrades gracefully to keyword-only and logs a warning.
 `anchorhold_write_note`, `anchorhold_status`):
 
 ```bash
-claude mcp add --scope user anchorhold -- uv run --project ~/Documents/code/python/anchorhold anchorhold-mcp
+claude mcp add --scope user anchorhold -- uv run --project "$PWD" anchorhold-mcp
 ```
 
 **Skill + CLI** (teaches Claude to reach for `anchorhold search` when you mention your notes):
 
 ```bash
-ln -s ~/Documents/code/python/anchorhold/skill/obsidian-notes ~/.claude/skills/obsidian-notes
+ln -s "$PWD/skill/obsidian-notes" ~/.claude/skills/obsidian-notes
 ```
 
 Then allow the CLI without permission prompts by adding to `~/.claude/settings.json`
@@ -102,9 +103,32 @@ are harmless on the open internet; bump them freely if you're not behind one.
 
 ## Development
 
+Versions are pinned in `uv.lock`, which covers Linux, Windows, and macOS. Run
+`make pre-pr` before opening a PR: it runs the tests and checks the pinned
+packages for known vulnerabilities. `make` with no target does the same.
+
+### Linux
+
 ```bash
-uv run pytest            # offline, fast (FakeEmbedder)
-uv run pytest -m slow    # real-model smoke test
+curl -LsSf https://astral.sh/uv/install.sh | sh
+sudo apt install make
+make sync
+make pre-pr
+```
+
+### Windows (PowerShell)
+
+```powershell
+winget install astral-sh.uv
+winget install ezwinports.make
+make sync
+make pre-pr
+```
+
+Real-model smoke test (downloads the embedding model on first run):
+
+```bash
+uv run --frozen pytest -m slow
 ```
 
 Layout: `src/anchorhold/{config,vault,chunker,db,embedder,indexer,search,cli,mcp_server}.py`.

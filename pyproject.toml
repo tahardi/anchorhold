@@ -21,7 +21,11 @@ anchorhold = "anchorhold.cli:main"
 anchorhold-mcp = "anchorhold.mcp_server:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "pip-audit>=2.7"]
+dev = [
+    "pytest>=8",
+    "pip-audit>=2.7",
+    "ruff>=0.17.6",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -34,3 +38,10 @@ packages = ["src/anchorhold"]
 testpaths = ["tests"]
 markers = ["slow: needs the real embedding model (network on first run)"]
 addopts = "-m 'not slow'"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

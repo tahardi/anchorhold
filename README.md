@@ -104,8 +104,10 @@ are harmless on the open internet; bump them freely if you're not behind one.
 ## Development
 
 Versions are pinned in `uv.lock`, which covers Linux, Windows, and macOS. Run
-`make pre-pr` before opening a PR: it runs the tests and checks the pinned
-packages for known vulnerabilities. `make` with no target does the same.
+`make pre-pr` before opening a PR: it checks formatting and lint with ruff, runs
+the tests, and checks the pinned packages for known vulnerabilities. `make` with
+no target does the same. Run `make format-fix` to reformat the code and apply
+ruff's automatic lint fixes.
 
 ### Linux
 

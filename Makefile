@@ -1,11 +1,24 @@
 .DEFAULT_GOAL := pre-pr
 
 .PHONY: pre-pr
-pre-pr: test vuln
+pre-pr: format lint test vuln
 
 .PHONY: sync
 sync:
 	uv sync --frozen
+
+.PHONY: format
+format:
+	uv run --frozen ruff format --check .
+
+.PHONY: format-fix
+format-fix:
+	uv run --frozen ruff format .
+	uv run --frozen ruff check --fix .
+
+.PHONY: lint
+lint:
+	uv run --frozen ruff check .
 
 .PHONY: test
 test:

@@ -1,7 +1,7 @@
 # anchorhold
 
-An *anchorhold* is the vaulted cell an anchorite lives in — a fitting name at
-Anchorage for a tool whose whole job is fast access to an Obsidian vault.
+An *anchorhold* is the vaulted cell an anchorite lives in — a fitting name for a
+tool whose whole job is fast access to an Obsidian vault.
 
 Index an Obsidian vault into a single SQLite database — FTS5 keyword search plus
 local semantic embeddings — so coding agents (Claude Code, etc.) can find relevant

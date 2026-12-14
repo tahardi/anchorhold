@@ -112,6 +112,11 @@ packages for known vulnerabilities. `make` with no target does the same.
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
 sudo apt install make
+```
+
+Open a new terminal so it picks up the new `PATH`, then:
+
+```bash
 make sync
 make pre-pr
 ```
@@ -121,6 +126,11 @@ make pre-pr
 ```powershell
 winget install astral-sh.uv
 winget install ezwinports.make
+```
+
+Open a new PowerShell window so it picks up the new `PATH`, then:
+
+```powershell
 make sync
 make pre-pr
 ```

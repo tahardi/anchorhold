@@ -83,7 +83,10 @@ def test_non_md_rejected(config):
 def test_symlink_escape_rejected(config, tmp_path):
     outside = tmp_path / "outside"
     outside.mkdir()
-    (config.vault / "link").symlink_to(outside)
+    try:
+        (config.vault / "link").symlink_to(outside)
+    except OSError:
+        pytest.skip("creating symlinks needs Developer Mode or admin on Windows")
     with pytest.raises(writer.WriteError, match="symlink"):
         writer.write_note(config, "link/note.md", "x")
     assert not (outside / "note.md").exists()

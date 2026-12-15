@@ -12,7 +12,7 @@ New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 
 $action = New-ScheduledTaskAction `
     -Execute "conhost.exe" `
-    -Argument "--headless cmd.exe /c `"`"$exe`" index --quiet >> `"$log`" 2>&1`""
+    -Argument "--headless `"$exe`" index --quiet --log `"$log`""
 
 $trigger = New-ScheduledTaskTrigger `
     -Once `

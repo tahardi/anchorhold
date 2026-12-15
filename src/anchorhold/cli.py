@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sys
 from pathlib import Path
@@ -27,6 +28,11 @@ def main(argv: list[str] | None = None) -> int:
     p_index = sub.add_parser("index", help="incrementally index the vault")
     p_index.add_argument("--full", action="store_true", help="drop and rebuild the whole index")
     p_index.add_argument("--quiet", action="store_true", help="print only when work happened (for cron)")
+    p_index.add_argument(
+        "--log",
+        type=Path,
+        help="trim this file when it is over 1 MB, then append the command's output to it",
+    )
 
     p_search = sub.add_parser("search", help="hybrid keyword+semantic search")
     p_search.add_argument("query")
@@ -78,9 +84,20 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _cmd_index(cfg, args) -> int:
+    if args.log is None:
+        return _run_index(cfg, args)
+    _truncate_log(args.log)
+    args.log.parent.mkdir(parents=True, exist_ok=True)
+    with args.log.open("a", encoding="utf-8", newline="") as sink:
+        with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+            return _run_index(cfg, args)
+
+
+def _run_index(cfg, args) -> int:
     from . import indexer
 
-    _truncate_log()
+    if args.log is None:
+        _truncate_log()
     conn = db_mod.connect(cfg.db)
     try:
         stats = indexer.run(conn, cfg, full=args.full)

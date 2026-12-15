@@ -10,15 +10,14 @@ def test_connect_loads_sqlite_vec(tmp_path):
         assert db.has_vec(conn)
 
 
+FOUND = "projects/docker-setup.md"
+
+
 @pytest.mark.parametrize(
     "separator, query, expected_path",
     [
-        pytest.param(
-            "\\", "projects\\docker-setup.md", "projects/docker-setup.md", id="windows-backslash"
-        ),
-        pytest.param(
-            "\\", "projects/docker-setup.md", "projects/docker-setup.md", id="windows-slash"
-        ),
+        pytest.param("\\", "projects\\docker-setup.md", FOUND, id="windows-backslash"),
+        pytest.param("\\", "projects/docker-setup.md", FOUND, id="windows-slash"),
         pytest.param("/", "projects\\docker-setup.md", None, id="posix-keeps-backslash"),
     ],
 )

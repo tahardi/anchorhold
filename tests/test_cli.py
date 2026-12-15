@@ -283,6 +283,7 @@ def test_main_switches_output_to_utf8(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # given
+    monkeypatch.chdir(index_env)
     out = io.BytesIO()
     err = io.BytesIO()
     monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(out, encoding="cp1252"))

@@ -117,3 +117,14 @@ def test_written_note_is_indexed(conn, config, embedder):
     assert stats.added == 1
     paths = {r["path"] for r in conn.execute("SELECT path FROM notes")}
     assert "inbox/kv-cache.md" in paths
+
+
+def test_write_note_keeps_lf(config):
+    # given
+    writer.write_note(config, "lf.md", "a\nb\n")
+
+    # when
+    writer.write_note(config, "lf.md", "c\n", mode="append")
+
+    # then
+    assert (config.vault / "lf.md").read_bytes() == b"a\nb\nc\n"

@@ -43,10 +43,10 @@ def write_note(config: Config, path: str, content: str, mode: str = "create") ->
     if mode == "append" and existed:
         old = target.read_bytes()
         sep = "" if not old or old.endswith(b"\n") else "\n"
-        with open(target, "a", encoding="utf-8") as f:
+        with open(target, "a", encoding="utf-8", newline="") as f:
             f.write(sep + content)
     else:
-        target.write_text(content, encoding="utf-8")
+        target.write_text(content, encoding="utf-8", newline="")
 
     return WriteResult(path=rel.as_posix(), abs_path=target, created=not existed)
 

@@ -100,8 +100,8 @@ vault = "C:/Users/you/obsidian/MyVault"
 
 **Keep the index fresh** (replaces cron). This registers a Task Scheduler task named
 `anchorhold-index` that runs `anchorhold index --quiet --log PATH` every 15 minutes. `--log`
-trims the file when it is over 1 MB and then appends the output, so it works where `>>`
-would hold the file open. The log is
+trims the file when it is over 1 MB and then appends the output, so the log can be trimmed while the task runs, which `>>`
+would prevent. The log is
 `%USERPROFILE%\.local\state\anchorhold\cron.log`. A run is skipped if the previous one
 is still going. The task runs only while you are logged in.
 

@@ -6,6 +6,7 @@ import argparse
 import contextlib
 import json
 import sys
+import traceback
 from pathlib import Path
 from typing import TextIO
 
@@ -83,21 +84,24 @@ def main(argv: list[str] | None = None) -> int:
     return 2
 
 
-def _cmd_index(cfg, args) -> int:
+def _cmd_index(cfg: config_mod.Config, args: argparse.Namespace) -> int:
     if args.log is None:
+        _truncate_log(LOG_PATH)
         return _run_index(cfg, args)
     _truncate_log(args.log)
     args.log.parent.mkdir(parents=True, exist_ok=True)
     with args.log.open("a", encoding="utf-8", newline="") as sink:
         with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
-            return _run_index(cfg, args)
+            try:
+                return _run_index(cfg, args)
+            except Exception:
+                traceback.print_exc()
+                return 1
 
 
-def _run_index(cfg, args) -> int:
+def _run_index(cfg: config_mod.Config, args: argparse.Namespace) -> int:
     from . import indexer
 
-    if args.log is None:
-        _truncate_log()
     conn = db_mod.connect(cfg.db)
     try:
         stats = indexer.run(conn, cfg, full=args.full)

@@ -24,8 +24,7 @@ def load(config_path: Path | None = None) -> Config:
     path = config_path or CONFIG_PATH
     data: dict = {}
     if path.is_file():
-        with open(path, "rb") as f:
-            data = tomllib.load(f)
+        data = tomllib.loads(path.read_text(encoding="utf-8-sig"))
 
     vault_raw = os.environ.get("ANCHORHOLD_VAULT") or data.get("vault")
     db_raw = os.environ.get("ANCHORHOLD_DB") or data.get("db")

@@ -59,7 +59,7 @@ def scan(vault: Path, exclude: list[str]) -> list[NoteFile]:
 def parse(note: NoteFile) -> ParsedNote:
     raw = note.abs_path.read_bytes()
     content_hash = hashlib.sha256(raw).hexdigest()
-    text = raw.decode("utf-8", errors="replace")
+    text = raw.decode("utf-8-sig", errors="replace")
 
     fm = _frontmatter(text)
     tags = _as_str_list(fm.get("tags")) + _as_str_list(fm.get("tag"))

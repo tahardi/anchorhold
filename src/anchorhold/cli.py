@@ -22,7 +22,7 @@ LOG_PATH = Path("~/.local/state/anchorhold/cron.log").expanduser()
 def main(argv: list[str] | None = None) -> int:
     _use_utf8(sys.stdout)
     _use_utf8(sys.stderr)
-    _use_utf8(sys.stdin)
+    _use_utf8(sys.stdin, encoding="utf-8-sig", errors="strict")
     parser = argparse.ArgumentParser(prog="anchorhold", description="Search your Obsidian vault from the terminal")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -31,8 +31,8 @@ def main(argv: list[str] | None = None) -> int:
     p_index.add_argument("--quiet", action="store_true", help="print only when work happened (for cron)")
     p_index.add_argument(
         "--log",
-        type=Path,
-        help="trim this file when it is over 1 MB, then append the command's output to it",
+        type=_expanded_path,
+        help="trim this .log file when it is over 1 MB, then append the command's output to it",
     )
 
     p_search = sub.add_parser("search", help="hybrid keyword+semantic search")
@@ -65,10 +65,10 @@ def main(argv: list[str] | None = None) -> int:
     p_write.add_argument("--no-index", action="store_true", help="skip the post-write reindex")
 
     args = parser.parse_args(argv)
-    cfg = config_mod.load()
 
     if args.command == "index":
-        return _cmd_index(cfg, args)
+        return _cmd_index(args)
+    cfg = config_mod.load()
     if args.command == "write":
         return _cmd_write(cfg, args)
     conn = db_mod.connect(cfg.db)
@@ -84,16 +84,19 @@ def main(argv: list[str] | None = None) -> int:
     return 2
 
 
-def _cmd_index(cfg: config_mod.Config, args: argparse.Namespace) -> int:
+def _cmd_index(args: argparse.Namespace) -> int:
     if args.log is None:
         _truncate_log(LOG_PATH)
-        return _run_index(cfg, args)
+        return _run_index(config_mod.load(), args)
+    if args.log.suffix.lower() != ".log":
+        print(f"rejected: --log path must end in .log: {args.log}", file=sys.stderr)
+        return 2
     _truncate_log(args.log)
     args.log.parent.mkdir(parents=True, exist_ok=True)
     with args.log.open("a", encoding="utf-8", newline="") as sink:
         with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
             try:
-                return _run_index(cfg, args)
+                return _run_index(config_mod.load(), args)
             except Exception:
                 traceback.print_exc()
                 return 1
@@ -120,7 +123,11 @@ def _run_index(cfg: config_mod.Config, args: argparse.Namespace) -> int:
 def _cmd_write(cfg, args) -> int:
     from . import indexer, writer
 
-    content = args.content if args.content is not None else sys.stdin.read()
+    try:
+        content = args.content if args.content is not None else sys.stdin.read()
+    except UnicodeDecodeError:
+        print("rejected: piped text is not valid UTF-8; nothing was written", file=sys.stderr)
+        return 1
     mode = "overwrite" if args.overwrite else "append" if args.append else "create"
     try:
         result = writer.write_note(cfg, args.path, content, mode=mode)
@@ -221,13 +228,17 @@ def _cmd_status(conn, cfg, args) -> int:
     return 0
 
 
-def _use_utf8(stream: TextIO) -> None:
+def _expanded_path(value: str) -> Path:
+    return Path(value).expanduser()
+
+
+def _use_utf8(stream: TextIO, encoding: str = "utf-8", errors: str = "replace") -> None:
     reconfigure = getattr(stream, "reconfigure", None)
     if reconfigure is not None:
-        reconfigure(encoding="utf-8", errors="replace")
+        reconfigure(encoding=encoding, errors=errors)
 
 
-def _truncate_log(log: Path = LOG_PATH) -> None:
+def _truncate_log(log: Path) -> None:
     try:
         if log.is_file() and log.stat().st_size > MAX_LOG_BYTES:
             tail = log.read_bytes()[-MAX_LOG_BYTES // 2 :]

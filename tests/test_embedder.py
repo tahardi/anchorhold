@@ -14,6 +14,7 @@ from anchorhold.embedder import Embedder
     [
         pytest.param(None, config_mod.DEFAULT_DB.parent / "models", id="default-next-to-db"),
         pytest.param("custom-cache", Path("custom-cache"), id="env-variable-wins"),
+        pytest.param("", config_mod.DEFAULT_DB.parent / "models", id="empty-env-variable-ignored"),
     ],
 )
 def test_embedder_cache_dir(
@@ -31,9 +32,11 @@ def test_embedder_cache_dir(
 
     monkeypatch.setattr(fastembed, "TextEmbedding", RecordingTextEmbedding)
     monkeypatch.delenv("FASTEMBED_CACHE_PATH", raising=False)
-    if env_cache_dir is not None:
+    if env_cache_dir:
         expected_dir = tmp_path / env_cache_dir
         monkeypatch.setenv("FASTEMBED_CACHE_PATH", str(expected_dir))
+    elif env_cache_dir is not None:
+        monkeypatch.setenv("FASTEMBED_CACHE_PATH", "")
 
     # when
     Embedder()._load()

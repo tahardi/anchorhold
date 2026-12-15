@@ -45,6 +45,9 @@ anchorhold index
 anchorhold status
 ```
 
+The model is kept in `~/.local/state/anchorhold/models`, next to the index, and needs no
+network after that first download. Set `FASTEMBED_CACHE_PATH` to keep it somewhere else.
+
 ## Usage
 
 ```bash

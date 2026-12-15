@@ -44,8 +44,10 @@ class VaultConfig:
     shared: bool = False
     recall: bool = True
 
+
 # config.py
 class ConfigError(ValueError): ...
+
 
 @dataclass
 class Config:
@@ -55,22 +57,27 @@ class Config:
     default_limit: int = 8
     recall_enabled: bool = True
     min_similarity: float = 0.5
+
     def vault(self, name: str) -> VaultConfig | None: ...
-    def write_vault(self) -> VaultConfig | None: ...   # first vault that is not shared
+    def write_vault(self) -> VaultConfig | None: ...  # first vault that is not shared
+
 
 # vault.py
 @dataclass
-class NoteFile:   # existing fields, plus:
+class NoteFile:  # existing fields, plus:
     vault: str
+
 
 @dataclass
 class ScanResult:
     notes: list[NoteFile]
     skipped: list[SkippedFile]
     links: int
-    complete: bool          # False when any folder could not be listed
+    complete: bool  # False when any folder could not be listed
+
 
 def scan(vault: VaultConfig, exclude: list[str]) -> ScanResult: ...
+
 
 # skipped_file.py
 class SkipReason(StrEnum):
@@ -83,6 +90,7 @@ class SkipReason(StrEnum):
     TOO_SLOW = "took too long"
     UNAVAILABLE = "temporarily unavailable"
 
+
 @dataclass
 class SkippedFile:
     vault: str
@@ -91,10 +99,14 @@ class SkippedFile:
     size: int
     mtime: float
 
+
 # extract.py
 class ExtractError(Exception):
     reason: SkipReason
-def to_markdown(path: Path) -> str: ...   # every file type; raises ExtractError
+
+
+def to_markdown(path: Path) -> str: ...  # every file type; raises ExtractError
+
 
 # db.py: SCHEMA_VERSION = "2"
 def existing_notes(conn, vault: str) -> dict[str, Row]: ...
@@ -102,12 +114,17 @@ def find_notes(conn, path: str, vault: str | None = None) -> list[Row]: ...
 def fts_search(conn, query: str, limit: int, vaults: list[str] | None = None) -> list[Row]: ...
 def vec_search(conn, embedding, limit: int, vaults: list[str] | None = None) -> list[Row]: ...
 
+
 # index_lock.py
 class IndexBusyError(Exception): ...
+
+
 def index_lock(db: Path, timeout: float = -1) -> ContextManager[None]: ...
+
 
 # indexer.py
 def run(conn, config, *, full=False, embedder=None, lock_timeout: float = -1) -> IndexStats: ...
+
 
 # search.py: Result gains vault: str and similarity: float | None
 def search(conn, query, *, limit=8, mode="hybrid", tags=None, vaults=None, collapse=True, embedder=None): ...

@@ -1,5 +1,11 @@
 .DEFAULT_GOAL := pre-pr
 
+ifneq (,$(filter MINGW% MSYS% CYGWIN%,$(shell uname -s)))
+ifndef USERPROFILE
+export USERPROFILE := $(shell cygpath -w "$(HOME)")
+endif
+endif
+
 .PHONY: pre-pr
 pre-pr: format lint test vuln
 

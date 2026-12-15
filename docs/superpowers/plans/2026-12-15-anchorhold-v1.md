@@ -144,7 +144,7 @@ Lock files sit beside the index: `indexing.lock` for index runs and `watching.lo
 | T-V4 | Search, Read, and Save by Vault | V | 5 | T-V3 |
 | T-V5 | Skip and Report Unusable Files | V | 5 | T-V4 |
 | T-V6 | Repair Missing Embeddings | V | 2 | T-V1, T-V3 |
-| T-F1 | Index Quarto and R Markdown Files | F | 2 | T-V5 |
+| T-F1 | Index Quarto and R Markdown Files | F | 2 | T-V1, T-V5 |
 | T-F2 | Index Word Documents | F | 5 | T-F1, T-V6 |
 | T-F3 | Index PDFs | F | 3 | T-F2 |
 | T-F4 | Read Long Notes in Parts | F | 3 | T-V4 |
@@ -153,7 +153,7 @@ Lock files sit beside the index: `indexing.lock` for index runs and `watching.lo
 | T-R1 | Plugin With a Working Prompt Hook | R | 3 | none |
 | T-R2 | Measure the Match Threshold | R | 5 | T-V1, T-V2 |
 | T-R3 | Add Relevant Notes to Prompts | R | 5 | T-R1, T-R2, T-V4 |
-| T-R4 | Server Instructions Replace the Skill | R | 2 | T-V4, T-R1 |
+| T-R4 | Server Instructions Replace the Skill | R | 2 | T-V4, T-F4, T-R1 |
 | T-S1 | Guided Setup Command | S | 3 | T-V5 |
 | T-S2 | Setup Guide and Old Job Removal | S | 3 | T-F3, T-F4, T-W2, T-R3, T-R4, T-S1 |
 | T-S3 | Move Both Machines to v1 | S | 2 | T-S2 |

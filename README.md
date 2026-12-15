@@ -99,21 +99,26 @@ vault = "C:/Users/you/obsidian/MyVault"
 ```
 
 **Keep the index fresh** (replaces cron). This registers a Task Scheduler task named
-`anchorhold-index` that runs `anchorhold index --quiet --log PATH` every 15 minutes. `--log`
-trims the file when it is over 1 MB and then appends the output, so the log can be trimmed while the task runs, which `>>`
-would prevent. The log is
-`%USERPROFILE%\.local\state\anchorhold\cron.log`. A run is skipped if the previous one
-is still going. The task runs only while you are logged in.
+`anchorhold-index` that runs `anchorhold index --quiet --log PATH` every 15 minutes.
+`--log` takes a path ending in `.log`. It trims the file when it is over 1 MB and then
+appends the output, so the log can be trimmed while the task runs, which `>>` would
+prevent. The log is `%USERPROFILE%\.local\state\anchorhold\cron.log`. A run is skipped
+if the previous one is still going. The task runs only while you are logged in.
+
+Windows blocks `.ps1` files by default, so run the script like this, which changes no
+settings on your machine:
 
 ```powershell
-.\scripts\windows\register-index-task.ps1
-.\scripts\windows\register-index-task.ps1 -IntervalMinutes 30
+powershell -ExecutionPolicy Bypass -File scripts\windows\register-index-task.ps1
+powershell -ExecutionPolicy Bypass -File scripts\windows\register-index-task.ps1 -IntervalMinutes 30
 Unregister-ScheduledTask -TaskName anchorhold-index -Confirm:$false
 ```
 
-**Non-English text.** `anchorhold` reads piped text as UTF-8, but Windows PowerShell 5.1
-sends piped text as ASCII, which garbles anything else. For non-English text, use
-PowerShell 7 or pass `--content` instead of piping.
+**Non-English text.** `anchorhold` reads piped text as UTF-8, and refuses text that is
+not valid UTF-8 instead of saving it garbled. A leading byte order mark (BOM) is ignored,
+in piped text, in `config.toml`, and in notes. Windows PowerShell 5.1 sends piped text as
+ASCII, which garbles anything else. For non-English text, use PowerShell 7 or pass
+`--content` instead of piping.
 
 **MCP server:**
 

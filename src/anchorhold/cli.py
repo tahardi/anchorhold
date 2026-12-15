@@ -18,8 +18,9 @@ LOG_PATH = Path("~/.local/state/anchorhold/cron.log").expanduser()
 
 
 def main(argv: list[str] | None = None) -> int:
-    _use_utf8_output(sys.stdout)
-    _use_utf8_output(sys.stderr)
+    _use_utf8(sys.stdout)
+    _use_utf8(sys.stderr)
+    _use_utf8(sys.stdin)
     parser = argparse.ArgumentParser(prog="anchorhold", description="Search your Obsidian vault from the terminal")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -199,7 +200,7 @@ def _cmd_status(conn, cfg, args) -> int:
     return 0
 
 
-def _use_utf8_output(stream: TextIO) -> None:
+def _use_utf8(stream: TextIO) -> None:
     reconfigure = getattr(stream, "reconfigure", None)
     if reconfigure is not None:
         reconfigure(encoding="utf-8", errors="replace")

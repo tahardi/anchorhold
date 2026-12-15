@@ -52,7 +52,7 @@ def test_use_utf8_output() -> None:
     stream = io.TextIOWrapper(buffer, encoding="cp1252")
 
     # when
-    cli._use_utf8_output(stream)
+    cli._use_utf8(stream)
     stream.write("note — title ☃")
     stream.flush()
 
@@ -60,12 +60,24 @@ def test_use_utf8_output() -> None:
     assert buffer.getvalue().decode("utf-8") == "note — title ☃"
 
 
-def test_use_utf8_output_without_reconfigure() -> None:
+def test_use_utf8_without_reconfigure() -> None:
     # given
     stream = io.StringIO()
 
     # when
-    cli._use_utf8_output(stream)
+    cli._use_utf8(stream)
 
     # then
     assert stream.getvalue() == ""
+
+
+def test_use_utf8_input() -> None:
+    # given
+    text = "note — title ☃"
+    stream = io.TextIOWrapper(io.BytesIO(text.encode("utf-8")), encoding="cp1252")
+
+    # when
+    cli._use_utf8(stream)
+
+    # then
+    assert stream.read() == text

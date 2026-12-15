@@ -106,6 +106,10 @@ is still going. The task runs only while you are logged in.
 Unregister-ScheduledTask -TaskName anchorhold-index -Confirm:$false
 ```
 
+**Non-English text.** `anchorhold` reads piped text as UTF-8, but Windows PowerShell 5.1
+sends piped text as ASCII, which garbles anything else. For non-English text, use
+PowerShell 7 or pass `--content` instead of piping.
+
 **MCP server:**
 
 ```powershell

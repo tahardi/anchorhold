@@ -8,6 +8,7 @@ indexer only ever delete+reinserts, so triggers are the safety net).
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
 import struct
@@ -15,6 +16,7 @@ from pathlib import Path
 
 SCHEMA_VERSION = "1"
 EMBEDDING_DIM = 384
+PATH_SEPARATOR = os.sep
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
@@ -240,6 +242,8 @@ def vec_search(conn: sqlite3.Connection, embedding: list[float], limit: int) -> 
 
 
 def get_note_by_path(conn: sqlite3.Connection, path: str) -> sqlite3.Row | None:
+    if PATH_SEPARATOR == "\\":
+        path = path.replace("\\", "/")
     row = conn.execute("SELECT * FROM notes WHERE path=?", (path,)).fetchone()
     if row:
         return row

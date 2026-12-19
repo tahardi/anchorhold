@@ -88,3 +88,45 @@ def test_read_note_keeps_the_leading_section(tmp_path: Path, vm_marker: str, lea
     # then
     assert got == want
     assert missing is None
+
+
+PAGES = """intro line
+
+# Page 1
+
+first page
+
+# Page 10
+
+tenth page
+
+# Setup
+
+setup body
+
+## Docker
+
+docker body
+"""
+
+
+@pytest.mark.parametrize(
+    "heading, want",
+    [
+        ("Page 1", "intro line\n\n# Page 1\n\nfirst page\n"),
+        ("page 1", "intro line\n\n# Page 1\n\nfirst page\n"),
+        ("Docker", "intro line\n\n## Docker\n\ndocker body"),
+        ("Setup > Docker", "intro line\n\n## Docker\n\ndocker body"),
+        ("Pag", "intro line\n\n# Page 1\n\nfirst page\n\n# Page 10\n\ntenth page\n"),
+        ("Setup", "intro line\n\n# Setup\n\nsetup body\n\n## Docker\n\ndocker body"),
+    ],
+)
+def test_read_note_heading_match(tmp_path: Path, heading: str, want: str):
+    # given
+    (tmp_path / "n.md").write_text(PAGES, encoding="utf-8")
+
+    # when
+    got = read_note(tmp_path / "n.md", heading)
+
+    # then
+    assert got == want

@@ -36,10 +36,19 @@ def read_note(file: Path, heading: str | None = None) -> str | None:
     needle = heading.lower()
     lines = text.splitlines()
     found = sections(text)
-    matched = [(start, end) for title, _, start, end, _ in found if title and needle in title.lower()]
+    titled = [(title.lower(), start, end) for title, _, start, end, _ in found if title]
+    exact = [path for path, _, _ in titled if needle in (path, path.rsplit(" > ", 1)[-1])]
+    if exact:
+        matched = [(start, end) for path, start, end in titled if any(_within(path, e) for e in exact)]
+    else:
+        matched = [(start, end) for path, start, end in titled if needle in path]
     if not matched:
         return None
 
     leading = [(start, end) for title, _, start, end, _ in found if not title]
     spans = leading + matched
     return "\n".join("\n".join(lines[start - 1 : end]) for start, end in spans)
+
+
+def _within(path: str, section: str) -> bool:
+    return path == section or path.startswith(f"{section} > ")

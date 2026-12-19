@@ -61,6 +61,8 @@ UNBROKEN = "x" * 1000
         pytest.param([SPACED], 5, id="long-text-with-spaces"),
         pytest.param([UNBROKEN], 4, id="long-text-without-spaces"),
         pytest.param(["short one", UNBROKEN, "another short text"], 6, id="short-and-long-in-one-call"),
+        pytest.param(["x" * 255], 1, id="one-token-under-limit"),
+        pytest.param(["x" * 256], 2, id="at-limit"),
     ],
 )
 def test_Embedder_embed_splits_long_text(texts: list[str], want_pieces: int) -> None:
@@ -82,7 +84,6 @@ def test_Embedder_embed_splits_long_text(texts: list[str], want_pieces: int) -> 
     vectors = embedder.embed(texts)
 
     # then
-    assert all(len(t) < 256 or len(t) == 1000 for t in texts)
     assert all(embedder._model.token_count([i]) < 256 for i in inputs)
     assert "".join(inputs) == "".join(texts)
     assert len(inputs) == want_pieces

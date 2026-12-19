@@ -21,7 +21,7 @@ def _sentences(words: list[str], ends: str = ".") -> list[str]:
 
 def _paragraphs() -> str:
     sentences = _sentences(_words())
-    return "\n\n".join(" ".join(sentences[i : i + 5]) for i in range(0, len(sentences), 5))
+    return "\n\n".join("\n".join(sentences[i : i + 5]) for i in range(0, len(sentences), 5))
 
 
 def _table_rows() -> str:
@@ -35,19 +35,24 @@ def _unbroken() -> str:
 
 
 @pytest.mark.parametrize(
-    "body, ends, want_chunks",
+    "body, ends, after, want_chunks",
     [
-        pytest.param(_paragraphs(), ".", None, id="paragraphs"),
-        pytest.param(" ".join(_sentences(_words())), ".", None, id="one-paragraph-of-sentences"),
-        pytest.param(" ".join(_sentences(_words(), ".?!")), ".?!", None, id="questions-and-exclamations"),
-        pytest.param(_table_rows(), "|", None, id="table-rows-without-blank-lines"),
-        pytest.param(" ".join(_words()), None, None, id="one-line-of-words"),
-        pytest.param(_unbroken(), None, None, id="unbroken-string"),
-        pytest.param(_unbroken()[: chunker.MAX_CHUNK_CHARS], None, 1, id="exactly-at-limit"),
-        pytest.param(_unbroken()[: chunker.MAX_CHUNK_CHARS + 1], None, 2, id="one-over-limit"),
+        pytest.param(_paragraphs(), ".", "\n\n", None, id="paragraphs"),
+        pytest.param(" ".join(_sentences(_words())), ".", " ", None, id="one-paragraph-of-sentences"),
+        pytest.param(" ".join(_sentences(_words(), ".?!")), ".?!", " ", None, id="questions-and-exclamations"),
+        pytest.param(_table_rows(), "|", "\n", None, id="table-rows-without-blank-lines"),
+        pytest.param(" ".join(_words()), None, " ", None, id="one-line-of-words"),
+        pytest.param(_unbroken(), None, None, None, id="unbroken-string"),
+        pytest.param(_unbroken()[: chunker.MAX_CHUNK_CHARS], None, None, 1, id="exactly-at-limit"),
+        pytest.param(_unbroken()[: chunker.MAX_CHUNK_CHARS + 1], None, None, 2, id="one-over-limit"),
     ],
 )
-def test_chunk_fits_limit(body: str, ends: str | None, want_chunks: int | None) -> None:
+def test_chunk_fits_limit(
+    body: str,
+    ends: str | None,
+    after: str | None,
+    want_chunks: int | None,
+) -> None:
     # given
     text = f"# Long\n{body}"
 
@@ -71,6 +76,10 @@ def test_chunk_fits_limit(body: str, ends: str | None, want_chunks: int | None) 
         assert all(covered)
     if ends:
         assert all(c.text[-1] in ends for c in chunks)
+    if after:
+        for c in chunks[:-1]:
+            end = body.find(c.text) + len(c.text)
+            assert body[end : end + len(after)] == after
 
 
 def test_heading_paths_nest():

@@ -65,7 +65,7 @@ recall = false
                 VaultConfig("shared", Path("{tmp}/shared-notes"), shared=True, recall=False),
             ],
             Path("{tmp}/index.db"),
-            (True, 0.45),
+            (True, 0.45, True),
             id="two-vaults-in-order-with-defaults",
         ),
         pytest.param(
@@ -73,7 +73,7 @@ recall = false
             {},
             [VaultConfig("personal", Path("~/notes").expanduser())],
             config_mod.DEFAULT_DB,
-            (True, 0.45),
+            (True, 0.45, True),
             id="single-vault-setting-is-private-personal",
         ),
         pytest.param(
@@ -81,7 +81,7 @@ recall = false
             {"ANCHORHOLD_VAULT": "{tmp}/one-off"},
             [VaultConfig("personal", Path("{tmp}/one-off"))],
             config_mod.DEFAULT_DB.parent / "env-index.db",
-            (True, 0.45),
+            (True, 0.45, True),
             id="env-vault-replaces-vaults-and-uses-own-index",
         ),
         pytest.param(
@@ -89,7 +89,7 @@ recall = false
             {"ANCHORHOLD_VAULT": "{tmp}/one-off", "ANCHORHOLD_DB": "{tmp}/one-off.db"},
             [VaultConfig("personal", Path("{tmp}/one-off"))],
             Path("{tmp}/one-off.db"),
-            (True, 0.45),
+            (True, 0.45, True),
             id="env-vault-with-env-db",
         ),
         pytest.param(
@@ -97,7 +97,7 @@ recall = false
             {},
             [],
             config_mod.DEFAULT_DB,
-            (True, 0.45),
+            (True, 0.45, True),
             id="no-file-no-vaults",
         ),
         pytest.param(
@@ -108,7 +108,7 @@ recall = false
                 VaultConfig("shared", Path("{tmp}/shared-notes"), shared=True, recall=False),
             ],
             Path("{tmp}/other.db"),
-            (True, 0.45),
+            (True, 0.45, True),
             id="env-db-keeps-configured-vaults",
         ),
         pytest.param(
@@ -116,7 +116,7 @@ recall = false
             {},
             [],
             config_mod.DEFAULT_DB,
-            (True, 0.0),
+            (True, 0.0, True),
             id="similarity-zero",
         ),
         pytest.param(
@@ -124,15 +124,15 @@ recall = false
             {},
             [],
             config_mod.DEFAULT_DB,
-            (True, 1.0),
+            (True, 1.0, True),
             id="similarity-one",
         ),
         pytest.param(
-            "[recall]\nenabled = false\nmin_similarity = 0.7\n",
+            "[recall]\nenabled = false\nmin_similarity = 0.7\nnotice = false\n",
             {},
             [],
             config_mod.DEFAULT_DB,
-            (False, 0.7),
+            (False, 0.7, False),
             id="recall-section",
         ),
     ],
@@ -144,7 +144,7 @@ def test_load_vaults(
     env: dict[str, str],
     expected_vaults: list[VaultConfig],
     expected_db: Path,
-    expected_recall: tuple[bool, float],
+    expected_recall: tuple[bool, float, bool],
 ) -> None:
     # given
     tmp = tmp_path.as_posix()
@@ -163,7 +163,7 @@ def test_load_vaults(
         for v in expected_vaults
     ]
     assert cfg.db == Path(str(expected_db).format(tmp=tmp))
-    assert (cfg.recall_enabled, cfg.min_similarity) == expected_recall
+    assert (cfg.recall_enabled, cfg.min_similarity, cfg.recall_notice) == expected_recall
 
 
 def _symlinked_twice(tmp_path: Path) -> str:
@@ -203,6 +203,7 @@ def _vaults(*entries: tuple[str, str]) -> str:
         pytest.param(_vaults(("notes", "a")) + 'recall = "no"\n', "recall", None, id="recall-not-boolean"),
         pytest.param(_vaults(("notes", "a")) + "shraed = true\n", "shraed", None, id="unknown-vault-key"),
         pytest.param('[recall]\nenabled = "yes"\n', "enabled", None, id="recall-enabled-not-boolean"),
+        pytest.param('[recall]\nnotice = "no"\n', "notice", None, id="recall-notice-not-boolean"),
         pytest.param(_vaults(("outer", "notes"), ("inner", "notes/shared")), "'inner'", None, id="nested-vaults"),
         pytest.param(_symlinked_twice, "'b'", None, id="same-folder-through-symlink"),
         pytest.param(

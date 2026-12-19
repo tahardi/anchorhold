@@ -45,6 +45,10 @@ uv run --frozen pytest -m slow tests/test_recall_threshold.py -s
 
 Thresholds 0.40 to 0.50 meet both targets, so the default is the middle, 0.45.
 
+On 2026-12-19 the test was run again with each prompt first passed through the same step automatic reading uses,
+which drops a slash command's name and keeps the first 1,000 characters. None of the 30 prompts is a slash command or
+that long, so every count above stayed the same.
+
 ## What the Misses Look Like
 
 - The right note was always the top note for every related prompt. The threshold alone decides whether it is added.

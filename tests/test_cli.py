@@ -696,20 +696,13 @@ def test_cmd_write_busy(
     assert (two_vault_env.vault("personal").path / "todo.md").is_file()
 
 
-@pytest.mark.parametrize(
-    "busy, notice",
-    [
-        pytest.param(True, True, id="busy"),
-        pytest.param(False, False, id="free"),
-    ],
-)
-def test_cmd_index_waits(
+@pytest.mark.parametrize("busy", [pytest.param(True, id="busy"), pytest.param(False, id="free")])
+def test_cmd_index(
     two_vault_env,
     embedder,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     busy: bool,
-    notice: bool,
 ) -> None:
     # given
     monkeypatch.setattr(cli, "WAIT_NOTICE_SECONDS", 0.1)
@@ -736,5 +729,5 @@ def test_cmd_index_waits(
         holder.join()
     captured = capsys.readouterr()
     assert got == 0
-    assert ("waiting for another index run" in captured.err) == notice
+    assert ("waiting for another index run" in captured.err) == busy
     assert captured.out.startswith("indexed: +")

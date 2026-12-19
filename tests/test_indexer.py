@@ -444,7 +444,7 @@ def test_run_releases_lock_after_failure(conn, config, embedder, monkeypatch):
     monkeypatch.setattr(indexer, "_remove_unconfigured", fail)
 
     # when
-    with pytest.raises(RuntimeError):
+    with pytest.raises(RuntimeError, match="scan failed"):
         indexer.run(conn, config, embedder=embedder)
 
     # then

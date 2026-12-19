@@ -86,3 +86,19 @@ def test_search_hit_carries_vm_tag(vm_note, conn, config, embedder):
     assert results[0].path == vm_note
     assert results[0].heading_path == "Release Steps"
     assert "xena-vm" in results[0].tags
+
+
+@pytest.mark.parametrize("mode", ["keyword", "semantic", "hybrid"])
+@pytest.mark.parametrize("vaults", [None, ["shared"], ["personal"]])
+def test_search_vaults(conn, shared_config, embedder, mode: str, vaults: list[str] | None):
+    # given
+    indexer.run(conn, shared_config, embedder=embedder)
+    allowed = set(vaults or ["personal", "shared"])
+
+    # when
+    results = search_mod.search(conn, "ideas", mode=mode, vaults=vaults, embedder=embedder)
+
+    # then
+    assert {r.vault for r in results} == allowed
+    assert all(r.to_dict()["vault"] == r.vault for r in results)
+    assert all((r.similarity is None) == ("semantic" not in r.sources) for r in results)

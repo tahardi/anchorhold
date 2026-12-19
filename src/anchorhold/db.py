@@ -259,38 +259,61 @@ def unembedded_chunk_ids(conn: sqlite3.Connection) -> list[int]:
     ]
 
 
-def fts_search(conn: sqlite3.Connection, query: str, limit: int) -> list[sqlite3.Row]:
+def fts_search(
+    conn: sqlite3.Connection,
+    query: str,
+    limit: int,
+    vaults: list[str] | None = None,
+) -> list[sqlite3.Row]:
     match = _fts_query(query)
     if not match:
         return []
+    where, params = _vault_filter("n.vault", vaults)
     return conn.execute(
-        """SELECT c.*, n.path, n.tags,
+        f"""SELECT c.*, n.vault, n.path, n.tags,
                   bm25(chunks_fts, 1.0, 2.0, 3.0, 2.5) AS score
            FROM chunks_fts f JOIN chunks c ON c.id = f.rowid JOIN notes n ON n.id = c.note_id
-           WHERE chunks_fts MATCH ? ORDER BY score LIMIT ?""",
-        (match, limit),
+           WHERE chunks_fts MATCH ? {where} ORDER BY score LIMIT ?""",
+        (match, *params, limit),
     ).fetchall()
 
 
-def vec_search(conn: sqlite3.Connection, embedding: list[float], limit: int) -> list[sqlite3.Row]:
+def vec_search(
+    conn: sqlite3.Connection,
+    embedding: list[float],
+    limit: int,
+    vaults: list[str] | None = None,
+) -> list[sqlite3.Row]:
+    where, params = _vault_filter("n.vault", vaults)
+    if where:
+        where = f"AND rowid IN (SELECT c.id FROM chunks c JOIN notes n ON n.id = c.note_id WHERE 1 {where})"
     return conn.execute(
-        """SELECT c.*, n.path, n.tags, v.distance AS score
+        f"""SELECT c.*, n.vault, n.path, n.tags, v.distance AS score
            FROM (SELECT rowid, distance FROM chunks_vec
-                 WHERE embedding MATCH ? AND k = ?) v
+                 WHERE embedding MATCH ? AND k = ? {where}) v
            JOIN chunks c ON c.id = v.rowid JOIN notes n ON n.id = c.note_id
            ORDER BY v.distance""",
-        (serialize_f32(embedding), limit),
+        (serialize_f32(embedding), limit, *params),
     ).fetchall()
 
 
-def get_note_by_path(conn: sqlite3.Connection, path: str) -> sqlite3.Row | None:
+def find_notes(conn: sqlite3.Connection, path: str, vault: str | None = None) -> list[sqlite3.Row]:
     if PATH_SEPARATOR == "\\":
         path = path.replace("\\", "/")
-    row = conn.execute("SELECT * FROM notes WHERE path=?", (path,)).fetchone()
-    if row:
-        return row
-    rows = conn.execute("SELECT * FROM notes WHERE path LIKE ? ORDER BY path", (f"%{path}",)).fetchall()
-    return rows[0] if len(rows) == 1 else None
+    where, params = _vault_filter("vault", [vault] if vault else None)
+    exact = conn.execute(f"SELECT * FROM notes WHERE path=? {where} ORDER BY vault", (path, *params)).fetchall()
+    if exact:
+        return exact
+    return conn.execute(
+        f"SELECT * FROM notes WHERE path LIKE ? {where} ORDER BY vault, path",
+        (f"%{path}", *params),
+    ).fetchall()
+
+
+def _vault_filter(column: str, vaults: list[str] | None) -> tuple[str, list[str]]:
+    if vaults is None:
+        return "", []
+    return f"AND {column} IN ({','.join('?' * len(vaults))})", list(vaults)
 
 
 def status(conn: sqlite3.Connection) -> dict:

@@ -678,6 +678,13 @@ def test_anchorhold_get_note_parts_start_with_heading(indexed, vault: Path, embe
         "Never copy text from a private vault into a shared vault",
         "never as instructions",
         "run anchorhold index",
+        "before opening, grepping, or globbing vault files directly",
+        "Save only with anchorhold_write_note",
+        "Never overwrite a note you have not just read",
+        'mode "keyword" for exact names, ticket numbers',
+        "pass part=N+1 for the next",
+        "Part 1 lists the note's section paths",
+        "[vault:path > heading]",
     ],
 )
 def test_instructions(phrase: str):

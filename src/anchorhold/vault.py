@@ -9,6 +9,8 @@ from pathlib import Path
 
 import yaml
 
+from .vault_config import VaultConfig
+
 _INLINE_TAG = re.compile(r"(?:^|\s)#([A-Za-z0-9_][\w/-]*)")
 _H1 = re.compile(r"^#\s+(.+?)\s*$", re.MULTILINE)
 
@@ -19,6 +21,7 @@ class NoteFile:
     abs_path: Path
     mtime: float
     size: int
+    vault: str
 
 
 @dataclass
@@ -30,7 +33,7 @@ class ParsedNote:
     content_hash: str = ""
 
 
-def scan(vault: Path, exclude: list[str]) -> list[NoteFile]:
+def scan(vault: VaultConfig, exclude: list[str]) -> list[NoteFile]:
     """Walk the vault for .md files, pruning excluded directory names."""
     excluded = set(exclude)
     notes: list[NoteFile] = []
@@ -45,14 +48,15 @@ def scan(vault: Path, exclude: list[str]) -> list[NoteFile]:
                 st = entry.stat()
                 notes.append(
                     NoteFile(
-                        path=entry.relative_to(vault).as_posix(),
+                        path=entry.relative_to(vault.path).as_posix(),
                         abs_path=entry,
                         mtime=st.st_mtime,
                         size=st.st_size,
+                        vault=vault.name,
                     )
                 )
 
-    walk(vault)
+    walk(vault.path)
     return notes
 
 

@@ -130,7 +130,7 @@ def test_cmd_get_missing_file(indexed, vault: Path, vm_note: str, config, capsys
     assert capsys.readouterr().err == f"note not found (or ambiguous suffix): {vm_note}\n"
 
 
-def test_anchorhold_get_note_without_private_vault(indexed, config, vault: Path):
+def test_anchorhold_get_note_unconfigured_vault(indexed, config, vault: Path):
     # given
     config.vaults = [VaultConfig("team", vault, shared=True)]
 
@@ -138,7 +138,20 @@ def test_anchorhold_get_note_without_private_vault(indexed, config, vault: Path)
     got = mcp_server.anchorhold_get_note("plain.md")
 
     # then
-    assert got == "reading note: no private vault configured"
+    assert got == "reading note: no vault named: personal"
+
+
+def test_anchorhold_get_note_shared_vault(conn, shared_config, embedder, monkeypatch):
+    # given
+    indexer.run(conn, shared_config, embedder=embedder)
+    monkeypatch.setattr(mcp_server, "_conn", conn)
+    monkeypatch.setattr(mcp_server, "_cfg", shared_config)
+
+    # when
+    got = mcp_server.anchorhold_get_note("plans.md")
+
+    # then
+    assert "visit the lake in spring" in got
 
 
 @pytest.mark.parametrize(

@@ -1,5 +1,8 @@
 import os
+import shutil
 import time
+
+import pytest
 
 from anchorhold import db as db_mod
 from anchorhold import indexer
@@ -92,13 +95,114 @@ def test_embeddings_written(conn, config, embedder):
     assert db_mod.unembedded_chunk_ids(conn) == []
 
 
-def test_run_without_private_vault(conn, config, embedder, vault):
+def test_run_without_vaults(conn, config, embedder):
     # given
-    config.vaults = [VaultConfig("team", vault, shared=True)]
+    indexer.run(conn, config, embedder=embedder)
+    config.vaults = []
 
     # when
     stats = indexer.run(conn, config, embedder=embedder)
 
     # then
     assert not stats.changed
-    assert stats.warnings == ["no private vault configured; nothing to index"]
+    assert stats.warnings == ["indexing: no vaults configured; nothing to index"]
+    assert db_mod.status(conn)["notes"] == 7
+
+
+def _notes(conn) -> list[tuple[str, str]]:
+    return sorted((r["vault"], r["path"]) for r in conn.execute("SELECT vault, path FROM notes"))
+
+
+def test_run_indexes_every_vault(conn, shared_config, embedder):
+    # when
+    first = indexer.run(conn, shared_config, embedder=embedder)
+    second = indexer.run(conn, shared_config, embedder=embedder)
+
+    # then
+    assert (first.added, first.embedded) == (3, 3)
+    assert (second.added, second.updated, second.unchanged) == (0, 0, 3)
+    rows = conn.execute(
+        "SELECT n.vault, c.text FROM chunks c JOIN notes n ON n.id = c.note_id WHERE n.path = 'ideas.md'"
+    ).fetchall()
+    texts = {r["vault"]: r["text"] for r in rows}
+    assert "herb garden" in texts["personal"] and "fence blue" in texts["shared"]
+
+
+def _delete_folder(folder):
+    shutil.rmtree(folder)
+
+
+def _empty_folder(folder):
+    for note in folder.iterdir():
+        note.unlink()
+
+
+@pytest.mark.parametrize(
+    "make_unavailable",
+    [
+        pytest.param(_delete_folder, id="deleted-folder"),
+        pytest.param(_empty_folder, id="emptied-folder"),
+    ],
+)
+def test_run_keeps_unavailable_vault(conn, shared_config, embedder, make_unavailable):
+    # given
+    indexer.run(conn, shared_config, embedder=embedder)
+    make_unavailable(shared_config.vault("shared").path)
+
+    # when
+    stats = indexer.run(conn, shared_config, embedder=embedder)
+
+    # then
+    assert _notes(conn) == [("personal", "ideas.md"), ("shared", "ideas.md"), ("shared", "plans.md")]
+    assert stats.deleted == 0
+    assert [w for w in stats.warnings if w.startswith("indexing shared:")]
+
+
+def test_run_removes_unconfigured_vault(conn, shared_config, embedder):
+    # given
+    indexer.run(conn, shared_config, embedder=embedder)
+    shared_config.vaults = [shared_config.vault("personal")]
+
+    # when
+    stats = indexer.run(conn, shared_config, embedder=embedder)
+
+    # then
+    assert _notes(conn) == [("personal", "ideas.md")]
+    assert stats.deleted == 2
+    assert (
+        conn.execute("SELECT COUNT(*) c FROM chunks WHERE note_id NOT IN (SELECT id FROM notes)").fetchone()["c"] == 0
+    )
+
+
+def test_run_full_warns_about_missing_vault(conn, shared_config, embedder):
+    # given
+    indexer.run(conn, shared_config, embedder=embedder)
+    shutil.rmtree(shared_config.vault("shared").path)
+
+    # when
+    stats = indexer.run(conn, shared_config, full=True, embedder=embedder)
+
+    # then
+    assert _notes(conn) == [("personal", "ideas.md")]
+    warnings = [w for w in stats.warnings if w.startswith("indexing shared:")]
+    assert warnings and "return when the folder does" in warnings[0]
+
+
+@pytest.mark.parametrize(
+    "deleted, remaining",
+    [
+        pytest.param("plans.md", [("personal", "ideas.md"), ("shared", "ideas.md")], id="unique-name"),
+        pytest.param("ideas.md", [("personal", "ideas.md"), ("shared", "plans.md")], id="name-in-both-vaults"),
+    ],
+)
+def test_run_reports_deleted_files(conn, shared_config, embedder, deleted, remaining):
+    # given
+    indexer.run(conn, shared_config, embedder=embedder)
+    (shared_config.vault("shared").path / deleted).unlink()
+
+    # when
+    stats = indexer.run(conn, shared_config, embedder=embedder)
+
+    # then
+    assert _notes(conn) == remaining
+    assert stats.deleted == 1

@@ -68,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         return _run(args)
-    except config_mod.ConfigError as e:
+    except (config_mod.ConfigError, db_mod.RebuildError) as e:
         print(e, file=sys.stderr)
         return 2
 
@@ -190,13 +190,13 @@ def _cmd_get(conn, cfg, args) -> int:
         print(f"note not found (or ambiguous suffix): {args.path}", file=sys.stderr)
         return 1
 
-    write_vault = cfg.write_vault()
-    if write_vault is None:
-        print(f"reading note: {config_mod.NO_PRIVATE_VAULT}", file=sys.stderr)
+    note_vault = cfg.vault(row["vault"])
+    if note_vault is None:
+        print(f"reading note: no vault named: {row['vault']}", file=sys.stderr)
         return 1
 
     try:
-        text = read_note(write_vault.path, row["path"], args.heading)
+        text = read_note(note_vault.path, row["path"], args.heading)
     except FileNotFoundError:
         print(f"note not found (or ambiguous suffix): {args.path}", file=sys.stderr)
         return 1
@@ -207,7 +207,7 @@ def _cmd_get(conn, cfg, args) -> int:
 
     if args.json:
         needle = (args.heading or "").lower()
-        raw = (write_vault.path / row["path"]).read_text(encoding="utf-8")
+        raw = (note_vault.path / row["path"]).read_text(encoding="utf-8")
         matched = [s for s in sections(raw) if not s[0] or needle in s[0].lower()]
         print(
             json.dumps(

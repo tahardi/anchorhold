@@ -1,9 +1,11 @@
 """Incremental vault indexing.
 
-Diff strategy: skip notes whose mtime+size match the DB; re-hash the rest
-(hash-equal means only the mtime is refreshed); changed notes are re-chunked
-and re-embedded in one transaction each; DB paths absent from disk are
-deleted outright. Embedding failures degrade to FTS-only indexing.
+Each configured vault is indexed in turn. Diff strategy: skip notes whose
+mtime+size match the DB; re-hash the rest (hash-equal means only the mtime is
+refreshed); changed notes are re-chunked and re-embedded in one transaction
+each; paths absent from a vault that still has files are deleted. A missing or
+emptied vault keeps its notes, and a vault dropped from the config loses them.
+Embedding failures degrade to FTS-only indexing.
 """
 
 from __future__ import annotations
@@ -11,11 +13,12 @@ from __future__ import annotations
 import sys
 import time
 from dataclasses import dataclass, field
-from sqlite3 import Connection
+from sqlite3 import Connection, Row
 
 from . import chunker, db, vault
-from .config import NO_PRIVATE_VAULT, Config
+from .config import Config
 from .embedder import Embedder
+from .vault_config import VaultConfig
 
 
 @dataclass
@@ -41,13 +44,8 @@ def run(
     embedder: Embedder | None = None,
 ) -> IndexStats:
     stats = IndexStats()
-    write_vault = config.write_vault()
-    if write_vault is None:
-        stats.warnings.append(f"{NO_PRIVATE_VAULT}; nothing to index")
-        return stats
-    root = write_vault.path
-    if not root.is_dir():
-        stats.warnings.append(f"vault not found: {root} — nothing to index")
+    if not config.vaults:
+        stats.warnings.append("indexing: no vaults configured; nothing to index")
         return stats
 
     embedder = embedder or Embedder()
@@ -62,10 +60,51 @@ def run(
             conn.execute("DELETE FROM chunks_vec")
         conn.commit()
 
-    existing = db.existing_notes(conn)
-    on_disk = vault.scan(root, config.exclude)
+    _remove_unconfigured(conn, config, stats)
+    pending_embed: list[tuple[int, str]] = []
+    for vault_config in config.vaults:
+        _index_vault(conn, vault_config, config.exclude, stats, pending_embed)
+
+    if db.has_vec(conn) and pending_embed:
+        try:
+            _embed_pending(conn, embedder, pending_embed, stats)
+        except Exception as e:
+            stats.warnings.append(f"embedding skipped ({type(e).__name__}: {e}); keyword search still fresh")
+    elif not db.has_vec(conn):
+        stats.warnings.append("sqlite-vec unavailable; semantic search disabled")
+
+    db.set_meta(conn, "model", embedder.model_name)
+    db.set_meta(conn, "last_index_at", time.strftime("%Y-%m-%dT%H:%M:%S%z"))
+    conn.commit()
+    return stats
+
+
+def _remove_unconfigured(conn: Connection, config: Config, stats: IndexStats) -> None:
+    names = [v.name for v in config.vaults]
+    placeholders = ",".join("?" * len(names))
+    rows = conn.execute(f"SELECT id FROM notes WHERE vault NOT IN ({placeholders})", names).fetchall()
+    for row in rows:
+        with conn:
+            db.delete_note(conn, row["id"])
+        stats.deleted += 1
+
+
+def _index_vault(
+    conn: Connection,
+    vault_config: VaultConfig,
+    exclude: list[str],
+    stats: IndexStats,
+    pending_embed: list[tuple[int, str]],
+) -> None:
+    existing = db.existing_notes(conn, vault_config.name)
+    if not vault_config.path.is_dir():
+        stats.warnings.append(_unavailable(vault_config, f"vault not found: {vault_config.path}", existing))
+        return
+    on_disk = vault.scan(vault_config, exclude)
+    if not on_disk and existing:
+        stats.warnings.append(_unavailable(vault_config, f"vault is empty: {vault_config.path}", existing))
+        return
     seen: set[str] = set()
-    pending_embed: list[tuple[int, str]] = []  # (chunk_id, embedding input)
 
     for nf in on_disk:
         seen.add(nf.path)
@@ -100,6 +139,7 @@ def run(
         with conn:
             note_id = db.upsert_note(
                 conn,
+                vault=nf.vault,
                 path=nf.path,
                 title=parsed.title,
                 mtime=nf.mtime,
@@ -124,18 +164,11 @@ def run(
                 db.delete_note(conn, row["id"])
             stats.deleted += 1
 
-    if db.has_vec(conn) and pending_embed:
-        try:
-            _embed_pending(conn, embedder, pending_embed, stats)
-        except Exception as e:  # model download/init failure: FTS keeps working
-            stats.warnings.append(f"embedding skipped ({type(e).__name__}: {e}); keyword search still fresh")
-    elif not db.has_vec(conn):
-        stats.warnings.append("sqlite-vec unavailable; semantic search disabled")
 
-    db.set_meta(conn, "model", embedder.model_name)
-    db.set_meta(conn, "last_index_at", time.strftime("%Y-%m-%dT%H:%M:%S%z"))
-    conn.commit()
-    return stats
+def _unavailable(vault_config: VaultConfig, problem: str, existing: dict[str, Row]) -> str:
+    if existing:
+        return f"indexing {vault_config.name}: {problem}; keeping its {len(existing)} notes"
+    return f"indexing {vault_config.name}: {problem}; its notes return when the folder does"
 
 
 def _embed_pending(conn: Connection, embedder: Embedder, pending: list[tuple[int, str]], stats: IndexStats) -> None:

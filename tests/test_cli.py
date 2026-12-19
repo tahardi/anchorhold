@@ -9,6 +9,7 @@ import pytest
 
 from anchorhold import cli, indexer
 from anchorhold import config as config_mod
+from anchorhold import db as db_mod
 from anchorhold.indexer import IndexStats
 
 
@@ -381,7 +382,7 @@ def test_main_reports_config_error(
     assert capsys.readouterr().err.startswith(f"reading config: {bad_config}: vault name 'My Notes'")
 
 
-def test_get_without_private_vault(
+def test_get_unconfigured_vault(
     conn,
     config,
     embedder,
@@ -406,4 +407,57 @@ def test_get_without_private_vault(
 
     # then
     assert code == 1
-    assert capsys.readouterr().err == "reading note: no private vault configured\n"
+    assert capsys.readouterr().err == "reading note: no vault named: personal\n"
+
+
+@pytest.mark.parametrize("command", [["index"], ["search", "tea"], ["get", "recipes.md"], ["status"]])
+def test_main_reports_rebuild_error(
+    config,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: list[str],
+) -> None:
+    # given
+    def refuse(path):
+        raise db_mod.RebuildError("rebuilding index: sqlite-vec did not load")
+
+    monkeypatch.setenv("ANCHORHOLD_VAULT", str(config.vaults[0].path))
+    monkeypatch.setenv("ANCHORHOLD_DB", str(config.db))
+    monkeypatch.setattr(db_mod, "connect", refuse)
+
+    # when
+    code = cli.main(command)
+
+    # then
+    assert code == 2
+    assert capsys.readouterr().err == "rebuilding index: sqlite-vec did not load\n"
+
+
+@pytest.mark.parametrize("flags", [[], ["--json"]])
+def test_get_shared_vault(
+    conn,
+    shared_config,
+    embedder,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    flags: list[str],
+) -> None:
+    # given
+    indexer.run(conn, shared_config, embedder=embedder)
+    lines = []
+    for v in shared_config.vaults:
+        lines.append(f'[[vaults]]\nname = "{v.name}"\npath = "{v.path.as_posix()}"\nshared = {str(v.shared).lower()}\n')
+    config_file = tmp_path / "two-vaults.toml"
+    config_file.write_text("\n".join(lines), encoding="utf-8")
+    monkeypatch.setattr(config_mod, "CONFIG_PATH", config_file)
+    monkeypatch.delenv("ANCHORHOLD_VAULT", raising=False)
+    monkeypatch.setenv("ANCHORHOLD_DB", str(shared_config.db))
+    capsys.readouterr()
+
+    # when
+    code = cli.main(["get", "plans.md", *flags])
+
+    # then
+    assert code == 0
+    assert "visit the lake in spring" in capsys.readouterr().out

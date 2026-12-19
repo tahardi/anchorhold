@@ -54,6 +54,8 @@ def test_recall_query(prompt: str, want: str | None):
         pytest.param("Version 1.2 is out. Read the notes.", "Version 1.2 is out.", id="period-inside-number"),
         pytest.param("no ending punctuation here", "no ending punctuation here", id="no-sentence-end"),
         pytest.param("  Prune tomatoes.\nThen water them.", "Prune tomatoes.", id="leading-space-and-newline"),
+        pytest.param("Prune tomatoes.", "Prune tomatoes.", id="one-sentence"),
+        pytest.param("  \n ", "", id="blank"),
     ],
 )
 def test_first_sentence(text: str, want: str):

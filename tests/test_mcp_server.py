@@ -246,7 +246,7 @@ def _number_prompt(monkeypatch, config, embedder):
 
 
 def _long_unrelated(monkeypatch, config, embedder):
-    return BOILERPLATE, "Find HTTP retry logic"
+    return BOILERPLATE
 
 
 @pytest.mark.parametrize(
@@ -303,26 +303,28 @@ def test_anchorhold_recall_match(recall_server, notice: bool, agents: bool):
 
 
 @pytest.mark.parametrize(
-    "setup, want_err",
+    "setup, description, want_err",
     [
-        pytest.param(_no_match, "", id="no-match"),
-        pytest.param(_disabled, "", id="recall-disabled"),
-        pytest.param(_agents_disabled, "", id="agents-disabled"),
-        pytest.param(_not_ready, "", id="model-not-ready"),
-        pytest.param(_no_prompt, "", id="no-prompt"),
-        pytest.param(_empty_prompt, "", id="empty-prompt"),
-        pytest.param(_number_prompt, "", id="prompt-not-text"),
-        pytest.param(_long_unrelated, "", id="long-unrelated-task"),
-        pytest.param(_config_error, "recalling notes: reading config: config.toml: line 2\n", id="config-error"),
-        pytest.param(_search_raises, "recalling notes: RuntimeError\n", id="search-raises"),
+        pytest.param(_no_match, "Tomato care", "", id="no-match"),
+        pytest.param(_disabled, "Tomato care", "", id="recall-disabled"),
+        pytest.param(_agents_disabled, "Tomato care", "", id="agents-disabled"),
+        pytest.param(_not_ready, "Tomato care", "", id="model-not-ready"),
+        pytest.param(_no_prompt, "Tomato care", "", id="no-prompt"),
+        pytest.param(_empty_prompt, "Tomato care", "", id="empty-prompt"),
+        pytest.param(_number_prompt, "Tomato care", "", id="prompt-not-text"),
+        pytest.param(_long_unrelated, "Find HTTP retry logic", "", id="long-unrelated-task"),
+        pytest.param(
+            _config_error,
+            "Tomato care",
+            "recalling notes: reading config: config.toml: line 2\n",
+            id="config-error",
+        ),
+        pytest.param(_search_raises, "Tomato care", "recalling notes: RuntimeError\n", id="search-raises"),
     ],
 )
-def test_anchorhold_recall_agent(recall_server, embedder, monkeypatch, capsys, setup, want_err: str):
+def test_anchorhold_recall_agent(recall_server, embedder, monkeypatch, capsys, setup, description: str, want_err: str):
     # given
     prompt = setup(monkeypatch, recall_server, embedder)
-    description = "Tomato care"
-    if isinstance(prompt, tuple):
-        prompt, description = prompt
     tool_input = {"description": description, "subagent_type": "Explore"}
     if prompt is not None:
         tool_input["prompt"] = prompt
@@ -342,6 +344,8 @@ def test_anchorhold_recall_agent(recall_server, embedder, monkeypatch, capsys, s
         pytest.param(PROMPT, "Tomato care", id="whole-task"),
         pytest.param(LONG_TASK, "Tomato care", id="long-task-first-sentence"),
         pytest.param(BOILERPLATE, "prune tomato plants", id="long-task-description"),
+        pytest.param(LONG_TASK, None, id="no-description"),
+        pytest.param(LONG_TASK, 7, id="description-not-text"),
     ],
 )
 @pytest.mark.parametrize(
@@ -358,16 +362,17 @@ def test_anchorhold_recall_agent_match(
     agent_type: str | None,
     want_agent: str,
     task: str,
-    description: str,
+    description: str | int | None,
 ):
     # given
     recall_server.recall_notice = notice
     tool_input = {
         "prompt": task,
-        "description": description,
         "run_in_background": True,
         "model": "haiku",
     }
+    if description is not None:
+        tool_input["description"] = description
     if agent_type is not None:
         tool_input["subagent_type"] = agent_type
 

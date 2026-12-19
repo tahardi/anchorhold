@@ -266,6 +266,48 @@ def test_recall_extra(
         assert [hit.path for hit in found.hits] == want_paths
 
 
+def test_recall_extra_merge(make_index, embedder):
+    # given
+    config, conn = make_index({"personal": {"tomatoes.md": TOMATO, "cats.md": CATS}}, min_similarity=0.25)
+    recall = Recall(config, embedder)
+    alone = [recall.find(conn, text, "s1", agent="Explore") for text in (PROMPT, "prune tomato plants")]
+
+    # when
+    found = recall.find(conn, PROMPT, "s1", agent="Explore", extra=("prune tomato plants",))
+
+    # then
+    assert [hit.path for hit in found.hits] == ["tomatoes.md"]
+    assert found.hits[0].similarity == max(f.hits[0].similarity for f in alone)
+    assert alone[0].hits[0].similarity != alone[1].hits[0].similarity
+
+
+def test_recall_extra_sort_and_cap(make_index, embedder):
+    # given
+    notes = {
+        "tomatoes.md": TOMATO,
+        "cats.md": CATS,
+        "bread.md": "# Bread\n\nbake sourdough bread on sunday\n",
+        "bikes.md": "# Bikes\n\noil the bike chain every month\n",
+        "taxes.md": "# Taxes\n\nfile the tax return in april\n",
+    }
+    config, conn = make_index({"personal": notes}, min_similarity=0.0)
+
+    # when
+    found = Recall(config, embedder).find(
+        conn,
+        "feed the cat twice",
+        "s1",
+        agent="Explore",
+        extra=("prune tomato plants", "bake sourdough bread"),
+    )
+
+    # then
+    similarities = [hit.similarity for hit in found.hits]
+    assert len(found.hits) == 3
+    assert similarities == sorted(similarities, reverse=True)
+    assert {"tomatoes.md", "cats.md", "bread.md"} == {hit.path for hit in found.hits}
+
+
 WORDS = (
     "garden tomato soil server proxy backup recipe curry bread starter model sample median variance bike chain "
     "brake tyre budget invoice tax travel train hotel passport cat dog vet walk paint fence lake spring winter"

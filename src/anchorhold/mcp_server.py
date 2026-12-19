@@ -196,7 +196,7 @@ def anchorhold_recall_agent(tool_input: dict, session_id: str = "") -> str:
     prompt = tool_input.get("prompt")
     if not isinstance(prompt, str) or not prompt:
         return "{}"
-    got = _find(prompt, session_id, agent=str(tool_input.get("subagent_type") or ""))
+    got = _find(prompt, session_id, agent=str(tool_input.get("subagent_type") or "general-purpose"))
     if got is None:
         return "{}"
     cfg, found = got

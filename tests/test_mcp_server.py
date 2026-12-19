@@ -230,6 +230,14 @@ def _no_prompt(monkeypatch, config, embedder):
     return None
 
 
+def _empty_prompt(monkeypatch, config, embedder):
+    return ""
+
+
+def _number_prompt(monkeypatch, config, embedder):
+    return 7
+
+
 @pytest.mark.parametrize(
     "setup, want_err",
     [
@@ -253,10 +261,18 @@ def test_anchorhold_recall(recall_server, embedder, monkeypatch, capsys, setup, 
     assert not recall_log.LOG_DIR.exists()
 
 
-@pytest.mark.parametrize("notice", [True, False])
-def test_anchorhold_recall_match(recall_server, notice: bool):
+@pytest.mark.parametrize(
+    "notice, agents",
+    [
+        pytest.param(True, True, id="notice"),
+        pytest.param(False, True, id="no-notice"),
+        pytest.param(True, False, id="agents-off-keeps-typed"),
+    ],
+)
+def test_anchorhold_recall_match(recall_server, notice: bool, agents: bool):
     # given
     recall_server.recall_notice = notice
+    recall_server.recall_agents = agents
 
     # when
     got = _recall(PROMPT)
@@ -269,8 +285,8 @@ def test_anchorhold_recall_match(recall_server, notice: bool):
     logs = list(recall_log.LOG_DIR.glob("recall-*.jsonl"))
     assert len(logs) == 1
     lines = [json.loads(line) for line in logs[0].read_text(encoding="utf-8").splitlines()]
-    assert [(line["session_id"], line["path"], line["heading"]) for line in lines] == [
-        ("session-1", "tomatoes.md", "Tomatoes")
+    assert [(line["session_id"], line["path"], line["heading"], line["agent"]) for line in lines] == [
+        ("session-1", "tomatoes.md", "Tomatoes", None)
     ]
     assert "tomato plants" not in logs[0].read_text(encoding="utf-8")
 
@@ -283,6 +299,8 @@ def test_anchorhold_recall_match(recall_server, notice: bool):
         pytest.param(_agents_disabled, "", id="agents-disabled"),
         pytest.param(_not_ready, "", id="model-not-ready"),
         pytest.param(_no_prompt, "", id="no-prompt"),
+        pytest.param(_empty_prompt, "", id="empty-prompt"),
+        pytest.param(_number_prompt, "", id="prompt-not-text"),
         pytest.param(_config_error, "recalling notes: reading config: config.toml: line 2\n", id="config-error"),
         pytest.param(_search_raises, "recalling notes: RuntimeError\n", id="search-raises"),
     ],
@@ -303,17 +321,25 @@ def test_anchorhold_recall_agent(recall_server, embedder, monkeypatch, capsys, s
     assert not recall_log.LOG_DIR.exists()
 
 
-@pytest.mark.parametrize("notice", [True, False])
-def test_anchorhold_recall_agent_match(recall_server, notice: bool):
+@pytest.mark.parametrize(
+    "notice, agent_type, want_agent",
+    [
+        pytest.param(True, "Explore", "Explore", id="notice"),
+        pytest.param(False, "Explore", "Explore", id="no-notice"),
+        pytest.param(True, None, "general-purpose", id="no-agent-type"),
+    ],
+)
+def test_anchorhold_recall_agent_match(recall_server, notice: bool, agent_type: str | None, want_agent: str):
     # given
     recall_server.recall_notice = notice
     tool_input = {
         "prompt": PROMPT,
         "description": "Tomato care",
-        "subagent_type": "Explore",
         "run_in_background": True,
         "model": "haiku",
     }
+    if agent_type is not None:
+        tool_input["subagent_type"] = agent_type
 
     # when
     got = _recall_agent(tool_input)
@@ -326,13 +352,12 @@ def test_anchorhold_recall_agent_match(recall_server, notice: bool):
     assert {k: v for k, v in updated.items() if k != "prompt"} == {k: v for k, v in tool_input.items() if k != "prompt"}
     assert updated["prompt"].startswith(PROMPT + "\n\n")
     assert "[personal:tomatoes.md > Tomatoes]" in updated["prompt"]
-    assert got.get("systemMessage") == (
-        "anchorhold: added to agent (Explore) tomatoes.md > Tomatoes" if notice else None
-    )
+    want_notice = f"anchorhold: added to agent ({want_agent}) tomatoes.md > Tomatoes"
+    assert got.get("systemMessage") == (want_notice if notice else None)
     logs = list(recall_log.LOG_DIR.glob("recall-*.jsonl"))
     lines = [json.loads(line) for line in logs[0].read_text(encoding="utf-8").splitlines()]
     assert [(line["session_id"], line["path"], line["agent"]) for line in lines] == [
-        ("session-1", "tomatoes.md", "Explore")
+        ("session-1", "tomatoes.md", want_agent)
     ]
 
 

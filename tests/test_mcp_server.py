@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from anchorhold import cli, indexer, mcp_server
+from anchorhold import cli, indexer, mcp_server, recall_log
 from anchorhold import config as config_mod
 from anchorhold import db as db_mod
 from anchorhold.vault_config import VaultConfig
@@ -156,38 +156,153 @@ def test_anchorhold_get_note_shared_vault(conn, shared_config, embedder, monkeyp
     assert "visit the lake in spring" in got
 
 
+PROMPT = "when should I prune the tomato plants"
+
+
+@pytest.fixture
+def recall_server(vault: Path, conn, config, embedder, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    (vault / "tomatoes.md").write_text(
+        "# Tomatoes\n\nprune tomato plants after the first flowers\n",
+        encoding="utf-8",
+        newline="",
+    )
+    config.min_similarity = 0.3
+    indexer.run(conn, config, embedder=embedder)
+    monkeypatch.setattr(mcp_server, "_conn", conn)
+    monkeypatch.setattr(mcp_server, "_cfg", config)
+    monkeypatch.setattr(mcp_server, "_embedder", embedder)
+    monkeypatch.setattr(mcp_server, "_recall", None)
+    monkeypatch.setattr(recall_log, "LOG_DIR", tmp_path / "logs")
+    return config
+
+
+def _recall(prompt: str, session_id: str = "session-1") -> dict:
+    got = asyncio.run(mcp_server.mcp.call_tool("anchorhold_recall", {"prompt": prompt, "session_id": session_id}))
+    assert [c.type for c in got] == ["text"]
+    return json.loads(got[0].text)
+
+
+def _no_match(monkeypatch, config, embedder):
+    return "feed the hungry cat tonight"
+
+
+def _disabled(monkeypatch, config, embedder):
+    config.recall_enabled = False
+    return PROMPT
+
+
+def _not_ready(monkeypatch, config, embedder):
+    monkeypatch.setattr(embedder, "ready_within", lambda seconds: False, raising=False)
+    return PROMPT
+
+
+def _config_error(monkeypatch, config, embedder):
+    def broken():
+        raise config_mod.ConfigError("reading config: config.toml: line 2")
+
+    monkeypatch.setattr(mcp_server, "_cfg", None)
+    monkeypatch.setattr(mcp_server, "_conn", None)
+    monkeypatch.setattr(config_mod, "load", broken)
+    return PROMPT
+
+
+def _search_raises(monkeypatch, config, embedder):
+    def broken(*args, **kwargs):
+        raise RuntimeError(f"searching for {PROMPT}")
+
+    monkeypatch.setattr(db_mod, "vec_search", broken)
+    return PROMPT
+
+
 @pytest.mark.parametrize(
-    "prompt, want",
+    "setup, want_err",
     [
-        ('say "hi"\nthen stop', json.dumps('say "hi"\nthen stop')),
-        ("x" * 100_000, json.dumps("x" * 1_000)),
+        pytest.param(_no_match, "", id="no-match"),
+        pytest.param(_disabled, "", id="recall-disabled"),
+        pytest.param(_not_ready, "", id="model-not-ready"),
+        pytest.param(_config_error, "recalling notes: reading config: config.toml: line 2\n", id="config-error"),
+        pytest.param(_search_raises, "recalling notes: RuntimeError\n", id="search-raises"),
     ],
 )
-def test_anchorhold_recall_reply(prompt: str, want: str):
+def test_anchorhold_recall(recall_server, embedder, monkeypatch, capsys, setup, want_err: str):
     # given
-    args = {"prompt": prompt, "session_id": "session-1"}
+    prompt = setup(monkeypatch, recall_server, embedder)
 
     # when
-    got = asyncio.run(mcp_server.mcp.call_tool("anchorhold_recall", args))
+    got = _recall(prompt)
 
     # then
-    assert [c.type for c in got] == ["text"]
-    reply = json.loads(got[0].text)["hookSpecificOutput"]
+    assert got == {}
+    assert capsys.readouterr().err == want_err
+    assert not recall_log.LOG_DIR.exists()
+
+
+@pytest.mark.parametrize("notice", [True, False])
+def test_anchorhold_recall_match(recall_server, notice: bool):
+    # given
+    recall_server.recall_notice = notice
+
+    # when
+    got = _recall(PROMPT)
+
+    # then
+    reply = got["hookSpecificOutput"]
     assert reply["hookEventName"] == "UserPromptSubmit"
-    assert mcp_server.RECALL_TEST_PHRASE in reply["additionalContext"]
-    assert reply["additionalContext"].endswith(f"received this prompt: {want}")
+    assert "[personal:tomatoes.md > Tomatoes]\nprune tomato plants" in reply["additionalContext"]
+    assert got.get("systemMessage") == ("anchorhold: added tomatoes.md > Tomatoes" if notice else None)
+    logs = list(recall_log.LOG_DIR.glob("recall-*.jsonl"))
+    assert len(logs) == 1
+    lines = [json.loads(line) for line in logs[0].read_text(encoding="utf-8").splitlines()]
+    assert [(line["session_id"], line["path"], line["heading"]) for line in lines] == [
+        ("session-1", "tomatoes.md", "Tomatoes")
+    ]
+    assert "tomato plants" not in logs[0].read_text(encoding="utf-8")
 
 
-def test_anchorhold_recall_reset():
+def _reset(session_id: str = "session-1") -> dict:
+    got = asyncio.run(mcp_server.mcp.call_tool("anchorhold_recall_reset", {"session_id": session_id}))
+    assert [c.type for c in got] == ["text"]
+    return json.loads(got[0].text)
+
+
+def test_anchorhold_recall_reset(recall_server):
     # given
-    args = {"session_id": "session-1"}
+    first = _recall(PROMPT)
+    repeated = _recall(PROMPT)
 
     # when
-    got = asyncio.run(mcp_server.mcp.call_tool("anchorhold_recall_reset", args))
+    reset = _reset()
+    after_reset = _recall(PROMPT)
 
     # then
-    assert [c.type for c in got] == ["text"]
-    assert json.loads(got[0].text) == {}
+    assert reset == {}
+    assert "hookSpecificOutput" in first
+    assert repeated == {}
+    assert "hookSpecificOutput" in after_reset
+
+
+def test_anchorhold_recall_reset_before_recall(monkeypatch: pytest.MonkeyPatch):
+    # given
+    monkeypatch.setattr(mcp_server, "_recall", None)
+
+    # when
+    got = _reset()
+
+    # then
+    assert got == {}
+
+
+def test_main_prunes_recall_logs(monkeypatch: pytest.MonkeyPatch):
+    # given
+    calls: list[str] = []
+    monkeypatch.setattr(recall_log, "prune", lambda: calls.append("prune"))
+    monkeypatch.setattr(mcp_server.mcp, "run", lambda: calls.append("run"))
+
+    # when
+    mcp_server.main()
+
+    # then
+    assert calls == ["prune", "run"]
 
 
 @pytest.fixture

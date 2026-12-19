@@ -7,19 +7,24 @@ startup stays well inside the MCP init timeout.
 from __future__ import annotations
 
 import json
+import sys
 
 from mcp.server.fastmcp import FastMCP
 
 from . import config as config_mod
 from . import db as db_mod
+from . import recall_log
 from .embedder import Embedder
 from .note_parts import leading_line, section_list, split_parts
 from .reader import ReadError, locate, read_note
+from .recall import Recall
 
 mcp = FastMCP("anchorhold")
 _cfg = None
 _conn = None
 _embedder = Embedder()
+_recall: Recall | None = None
+READY_SECONDS = 4.0
 OPEN_ERRORS = (config_mod.ConfigError, db_mod.RebuildError)
 
 
@@ -170,30 +175,44 @@ def anchorhold_status() -> str:
     return json.dumps(info, indent=2)
 
 
-RECALL_TEST_PHRASE = "anchorhold test phrase: copper lantern"
-
-
 @mcp.tool(structured_output=False)
 def anchorhold_recall(prompt: str, session_id: str = "") -> str:
     """Called by the anchorhold plugin's prompt hook, not by Claude. Do not call this tool."""
-    received = json.dumps(prompt[:1_000])
-    return json.dumps(
-        {
-            "hookSpecificOutput": {
-                "hookEventName": "UserPromptSubmit",
-                "additionalContext": f"{RECALL_TEST_PHRASE}\nanchorhold received this prompt: {received}",
-            }
-        }
-    )
+    global _recall
+    try:
+        cfg, conn = _open()
+        if not cfg.recall_enabled or not _embedder.ready_within(READY_SECONDS):
+            return "{}"
+        if _recall is None:
+            _recall = Recall(cfg, _embedder)
+        found = _recall.find(conn, prompt, session_id)
+    except OPEN_ERRORS as e:
+        print(f"recalling notes: {e}", file=sys.stderr)
+        return "{}"
+    except Exception as e:
+        print(f"recalling notes: {type(e).__name__}", file=sys.stderr)
+        return "{}"
+    if found is None:
+        return "{}"
+    recall_log.write(session_id, found.hits)
+    reply: dict = {
+        "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": found.context},
+    }
+    if cfg.recall_notice:
+        reply["systemMessage"] = found.notice
+    return json.dumps(reply)
 
 
 @mcp.tool(structured_output=False)
 def anchorhold_recall_reset(session_id: str = "") -> str:
     """Called by the anchorhold plugin's session hook, not by Claude. Do not call this tool."""
+    if _recall is not None:
+        _recall.reset(session_id)
     return "{}"
 
 
 def main() -> None:
+    recall_log.prune()
     mcp.run()
 
 

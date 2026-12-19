@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import threading
 from pathlib import Path
 
 import fastembed
@@ -94,3 +95,51 @@ def test_Embedder_embed_splits_long_text(texts: list[str], want_pieces: int) -> 
             assert vector == pytest.approx(_unit(text))
     if " " not in "".join(texts):
         assert max(len(i) for i in inputs) - min(len(i) for i in inputs) <= 1
+
+
+def test_Embedder_ready_within(monkeypatch: pytest.MonkeyPatch) -> None:
+    # given
+    release = threading.Event()
+    loads: list[dict] = []
+
+    class SlowTextEmbedding:
+        def __init__(self, **kwargs) -> None:
+            loads.append(kwargs)
+            release.wait(5)
+
+    monkeypatch.setattr(fastembed, "TextEmbedding", SlowTextEmbedding)
+    embedder = Embedder()
+
+    # when
+    early = embedder.ready_within(0.05)
+    other = threading.Thread(target=embedder.ready_within, args=(0.05,))
+    other.start()
+    other.join()
+    release.set()
+    late = embedder.ready_within(5)
+
+    # then
+    assert (early, late) == (False, True)
+    assert len(loads) == 1
+
+
+def test_Embedder_ready_within_retries(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    # given
+    attempts: list[int] = []
+
+    class FlakyTextEmbedding:
+        def __init__(self, **kwargs) -> None:
+            attempts.append(1)
+            if len(attempts) == 1:
+                raise OSError("network unreachable")
+
+    monkeypatch.setattr(fastembed, "TextEmbedding", FlakyTextEmbedding)
+    embedder = Embedder()
+
+    # when
+    failed = embedder.ready_within(5)
+    retried = embedder.ready_within(5)
+
+    # then
+    assert (failed, retried) == (False, True)
+    assert capsys.readouterr().err == "loading embedding model: OSError: network unreachable\n"

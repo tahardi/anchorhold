@@ -45,6 +45,7 @@ def test_recall_threshold(tmp_path):
 
     # when
     measured = [(case.get("note"), _note_similarities(conn, embedder, case["prompt"])) for case in cases]
+    indexed = {row["path"] for row in conn.execute("SELECT path FROM notes")}
     conn.close()
 
     # then
@@ -53,10 +54,12 @@ def test_recall_threshold(tmp_path):
     for threshold in THRESHOLDS:
         unrelated, related = _counts(measured, threshold)
         print(f"{threshold:.2f} | {unrelated} | {related}")
-    for note, notes in measured:
+    for case, (note, notes) in zip(cases, measured, strict=True):
         top = ", ".join(f"{path} {sim:.3f}" for path, sim in notes[:TOP_NOTES])
-        print(f"{note or '-'}: {top}")
+        print(f"{case['prompt']}\n  expected {note or 'nothing'}: {top}")
     unrelated, related = _counts(measured, config.min_similarity)
+    assert len(cases) == 30
     assert sum(1 for case in cases if "note" in case) == 15
+    assert {case["note"] for case in cases if "note" in case} <= indexed
     assert unrelated <= 1
     assert related >= 10

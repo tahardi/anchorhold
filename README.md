@@ -140,30 +140,17 @@ ASCII, which garbles anything else. For non-English text, use PowerShell 7 or pa
 claude mcp add --scope user anchorhold -- $HOME\.local\bin\anchorhold-mcp.exe
 ```
 
-**Skill** (a junction, so no admin rights or Developer Mode needed):
-
-```powershell
-New-Item -ItemType Junction `
-    -Path $HOME\.claude\skills\obsidian-notes `
-    -Target $HOME\code\anchorhold\skill\obsidian-notes
-```
-
 ## Claude Code integration
 
 **MCP server** (structured tools: `anchorhold_search`, `anchorhold_get_note`,
-`anchorhold_write_note`, `anchorhold_status`):
+`anchorhold_write_note`, `anchorhold_status`). The server brings its own instructions,
+which Claude reads at session start, so no skill needs linking:
 
 ```bash
 claude mcp add --scope user anchorhold -- uv run --project "$PWD" anchorhold-mcp
 ```
 
-**Skill + CLI** (teaches Claude to reach for `anchorhold search` when you mention your notes):
-
-```bash
-ln -s "$PWD/skill/obsidian-notes" ~/.claude/skills/obsidian-notes
-```
-
-Then allow the CLI without permission prompts by adding to `~/.claude/settings.json`
+To let Claude run the CLI without permission prompts, add it to `~/.claude/settings.json`
 under `permissions.allow`: `"Bash(anchorhold *)"`.
 
 ## Corporate PyPI firewalls

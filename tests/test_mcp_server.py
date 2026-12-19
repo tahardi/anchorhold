@@ -667,3 +667,19 @@ def test_anchorhold_get_note_parts_start_with_heading(indexed, vault: Path, embe
     # then
     assert got.splitlines()[1].startswith("part 2 of 3")
     assert "above the first heading" not in got
+
+
+def test_instructions():
+    # given
+    hooks = {"anchorhold_recall", "anchorhold_recall_reset", "anchorhold_recall_agent"}
+    tools = {t.name for t in asyncio.run(mcp_server.mcp.list_tools())}
+
+    # when
+    text = mcp_server.mcp.instructions
+
+    # then
+    assert text and len(text) < 4096
+    assert hooks <= tools
+    for name in tools - hooks:
+        assert name in text
+    assert "anchorhold_recall" not in text

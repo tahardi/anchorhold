@@ -617,3 +617,56 @@ def test_search_names_vault(
     assert sorted(line.split("  ")[1] for line in captured.out.splitlines() if not line.startswith(" ")) == want
     if code:
         assert captured.err == "searching: no vault named: work\n"
+
+
+def test_status_per_vault(skipped_index, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    # given
+    config, want = skipped_index
+    monkeypatch.setattr(config_mod, "load", lambda: config)
+
+    # when
+    codes = [cli.main(["status", "--json"])]
+    as_json = json.loads(capsys.readouterr().out)
+    codes.append(cli.main(["status"]))
+    as_text = capsys.readouterr().out
+    codes.append(cli.main(["status", "--skipped"]))
+    skipped = capsys.readouterr().out
+    codes.append(cli.main(["status", "--skipped", "--json"]))
+    skipped_json = json.loads(capsys.readouterr().out)
+
+    # then
+    assert codes == [0, 0, 0, 0]
+    assert as_json["vaults"] == want
+    assert [w for w in as_json["warnings"] if "available offline" in w] == [
+        f"indexing shared: 1 file is online-only, so search may miss it or show old text; "
+        f"mark {config.vault('shared').path} as available offline"
+    ]
+    assert "  notes 0, links 0, skipped: 2 conflicted copies, 1 online-only\n" in as_text
+    assert f"vault old: {config.vault('old').path} (private, missing)\n" in as_text
+    assert "warning: indexing shared: 1 file is online-only" in as_text
+    assert skipped.splitlines() == [
+        "personal:ideas (conflicted copy 2026-12-01).md  conflicted copy",
+        "personal:ideas (conflicted copy 2026-12-02).md  conflicted copy",
+        "personal:ideas.md  online-only",
+        "shared:plans.md  online-only",
+    ]
+    assert [(r["vault"], r["path"], r["reason"]) for r in skipped_json] == [
+        ("personal", "ideas (conflicted copy 2026-12-01).md", "conflicted copy"),
+        ("personal", "ideas (conflicted copy 2026-12-02).md", "conflicted copy"),
+        ("personal", "ideas.md", "online-only"),
+        ("shared", "plans.md", "online-only"),
+    ]
+
+
+def test_status_nothing_skipped(
+    conn, config, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # given
+    monkeypatch.setattr(config_mod, "load", lambda: config)
+
+    # when
+    code = cli.main(["status", "--skipped"])
+
+    # then
+    assert code == 0
+    assert capsys.readouterr().out == "no skipped files\n"

@@ -67,7 +67,14 @@ anchorhold index                                  # incremental re-index
 anchorhold write inbox/idea.md --content "# Idea" # create a note, reindex
 echo "- follow up" | anchorhold write TODO.md --append
 anchorhold write plans.md --vault shared --content "# Plans"  # save to a shared vault
+anchorhold status                                 # counts per vault, and any warning
+anchorhold status --skipped                       # each skipped file and why
 ```
+
+Indexing skips sync conflict copies (names containing "conflicted copy") and, on Windows, files
+the sync tool has not downloaded, and never follows links inside a vault. Status counts each of
+these. Temporary Office files (names starting `~$`) are ignored and not counted. On Windows, mark
+vault folders as available offline, or their online-only notes stay out of search.
 
 Search returns compact ranked snippets with token estimates; use `get` to pull
 full text. `--keyword` never loads the embedding model (<300ms). Search covers

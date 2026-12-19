@@ -8,6 +8,7 @@ never produces an unsearchable note.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -83,12 +84,19 @@ def _resolve(config: Config, root: Path, path: str) -> Path:
             raise WriteError(f"hidden files/dirs are not indexed, refusing to write: {part}")
         if part in excluded:
             raise WriteError(f"excluded dir is not indexed, refusing to write: {part}")
+        if part.startswith("~$"):
+            raise WriteError(f"temporary Office files are not indexed, refusing to write: {part}")
+    if "conflicted copy" in rel.name.lower():
+        raise WriteError(f"conflicted copies are not indexed, refusing to write: {rel.name}")
 
     # '..' and hidden parts are gone; symlinks inside the vault are the one
     # remaining way out, which resolution catches.
     root = root.resolve()
-    if not (root / rel).resolve().is_relative_to(root):
+    resolved = (root / rel).resolve()
+    if not resolved.is_relative_to(root):
         raise WriteError("path escapes the vault (symlink)")
+    if os.path.normcase(resolved) != os.path.normcase(root / rel):
+        raise WriteError("links inside the vault are not indexed, refusing to write through one")
     return rel
 
 

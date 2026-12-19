@@ -60,6 +60,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_status = sub.add_parser("status", help="index freshness and counts")
     p_status.add_argument("--json", action="store_true")
+    p_status.add_argument("--skipped", action="store_true", help="list each skipped file and why")
 
     p_write = sub.add_parser("write", help="create or update a note (guard-railed), then reindex")
     p_write.add_argument("path", help="vault-relative path; .md added if missing")
@@ -238,17 +239,40 @@ def _cmd_get(conn, cfg, args) -> int:
 
 
 def _cmd_status(conn, cfg, args) -> int:
+    if args.skipped:
+        rows = [dict(r) for r in db_mod.list_skipped(conn)]
+        if args.json:
+            print(json.dumps(rows, indent=2))
+            return 0
+        for r in rows:
+            print(f"{r['vault']}:{r['path']}  {r['reason']}")
+        if not rows:
+            print("no skipped files")
+        return 0
     info = db_mod.status(conn)
     write_vault = cfg.write_vault()
     info["vault"] = str(write_vault.path) if write_vault else None
     info["vault_exists"] = bool(write_vault and write_vault.path.is_dir())
     info["db"] = str(cfg.db)
+    info["vaults"] = db_mod.vault_status(conn, cfg)
     if args.json:
         print(json.dumps(info, indent=2))
-    else:
-        for k, v in info.items():
-            print(f"{k}: {v}")
+        return 0
+    warnings, vaults = info.pop("warnings"), info.pop("vaults")
+    for k, v in info.items():
+        print(f"{k}: {v}")
+    for v in vaults:
+        state = ("shared" if v["shared"] else "private") + ("" if v["exists"] else ", missing")
+        skipped = ", ".join(f"{n} {_plural(reason, n)}" for reason, n in v["skipped"].items()) or "none"
+        print(f"vault {v['name']}: {v['path']} ({state})")
+        print(f"  notes {v['notes']}, links {v['links']}, skipped: {skipped}")
+    for w in warnings:
+        print(f"warning: {w}")
     return 0
+
+
+def _plural(reason: str, count: int) -> str:
+    return reason.replace("copy", "copies") if count != 1 else reason
 
 
 def _expanded_path(value: str) -> Path:

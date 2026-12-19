@@ -206,6 +206,18 @@ def _vaults(*entries: tuple[str, str]) -> str:
         pytest.param('[recall]\nnotice = "no"\n', "notice", None, id="recall-notice-not-boolean"),
         pytest.param('[recall]\nagents = "no"\n', "agents", None, id="recall-agents-not-boolean"),
         pytest.param(_vaults(("outer", "notes"), ("inner", "notes/shared")), "'inner'", None, id="nested-vaults"),
+        pytest.param(
+            'db = "{tmp}/notes/.index/index.db"\n' + _vaults(("notes", "notes")),
+            "inside vault 'notes'",
+            None,
+            id="db-inside-vault",
+        ),
+        pytest.param(
+            'db = "{tmp}/notes/index.db"\nvault = "{tmp}/notes"\n',
+            "inside vault 'personal'",
+            None,
+            id="db-inside-single-vault",
+        ),
         pytest.param(_symlinked_twice, "'b'", None, id="same-folder-through-symlink"),
         pytest.param(
             'vault = "C:\\Users\\you\\notes"\n',

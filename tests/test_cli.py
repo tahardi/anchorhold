@@ -9,12 +9,14 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from filelock import FileLock
 
 from anchorhold import cli, indexer
 from anchorhold import config as config_mod
 from anchorhold import db as db_mod
 from anchorhold.index_lock import index_lock
 from anchorhold.indexer import IndexStats
+from anchorhold.watcher import lock_path
 
 
 @pytest.mark.parametrize(
@@ -101,10 +103,10 @@ def test_use_utf8_input() -> None:
 
 
 @pytest.fixture
-def index_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def index_env(tmp_path: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(cli, "MAX_LOG_BYTES", 1_000)
     monkeypatch.setenv("ANCHORHOLD_VAULT", str(tmp_path))
-    monkeypatch.setenv("ANCHORHOLD_DB", str(tmp_path / "index.db"))
+    monkeypatch.setenv("ANCHORHOLD_DB", str(tmp_path_factory.mktemp("state") / "index.db"))
     monkeypatch.setattr(cli, "LOG_PATH", tmp_path / "default.log")
     return tmp_path
 
@@ -658,6 +660,36 @@ def test_status_per_vault(skipped_index, monkeypatch: pytest.MonkeyPatch, capsys
         ("personal", "ideas.md", "online-only"),
         ("shared", "plans.md", "online-only"),
     ]
+
+
+@pytest.mark.parametrize("held", [pytest.param(True, id="held"), pytest.param(False, id="free")])
+def test_status_watching(
+    conn,
+    config,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    held: bool,
+) -> None:
+    # given
+    monkeypatch.setattr(config_mod, "load", lambda: config)
+    lock = FileLock(lock_path(config.db))
+    if held:
+        lock.acquire()
+
+    # when
+    try:
+        codes = [cli.main(["status", "--json"])]
+        as_json = json.loads(capsys.readouterr().out)
+        codes.append(cli.main(["status"]))
+        as_text = capsys.readouterr().out
+    finally:
+        if held:
+            lock.release()
+
+    # then
+    assert codes == [0, 0]
+    assert as_json["watching"] is held
+    assert f"watching: {held}\n" in as_text
 
 
 def test_status_nothing_skipped(

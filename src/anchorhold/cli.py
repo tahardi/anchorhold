@@ -15,6 +15,7 @@ from . import db as db_mod
 from .chunker import sections
 from .index_lock import IndexBusyError
 from .reader import ReadError, locate, match_sections, read_note
+from .watcher import is_watching
 
 MAX_LOG_BYTES = 1_000_000
 WAIT_NOTICE_SECONDS = 1.0
@@ -264,6 +265,7 @@ def _cmd_status(conn, cfg, args) -> int:
     info["vault_exists"] = bool(write_vault and write_vault.path.is_dir())
     info["db"] = str(cfg.db)
     info["vaults"] = db_mod.vault_status(conn, cfg)
+    info["watching"] = is_watching(cfg.db)
     if args.json:
         print(json.dumps(info, indent=2))
         return 0

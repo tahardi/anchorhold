@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
 SCHEMA_VERSION = "2"
 WAL_WAIT_SECONDS = 5.0
+WATCH_WARNING = "watch_warning"
 EMBEDDING_DIM = 384
 PATH_SEPARATOR = os.sep
 
@@ -381,8 +382,13 @@ def status(conn: sqlite3.Connection) -> dict:
         "schema_version": get_meta(conn, "schema_version"),
         "model": get_meta(conn, "model"),
         "last_index_at": get_meta(conn, "last_index_at"),
-        "warnings": json.loads(get_meta(conn, "warnings") or "[]"),
+        "warnings": json.loads(get_meta(conn, "warnings") or "[]") + _watch_warnings(conn),
     }
+
+
+def _watch_warnings(conn: sqlite3.Connection) -> list[str]:
+    warning = get_meta(conn, WATCH_WARNING)
+    return [warning] if warning else []
 
 
 def vault_status(conn: sqlite3.Connection, config: Config) -> list[dict]:

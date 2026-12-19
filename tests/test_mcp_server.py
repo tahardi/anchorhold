@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 from pathlib import Path
 
@@ -138,3 +139,37 @@ def test_anchorhold_get_note_without_private_vault(indexed, config, vault: Path)
 
     # then
     assert got == "reading note: no private vault configured"
+
+
+@pytest.mark.parametrize(
+    "prompt, want",
+    [
+        ('say "hi"\nthen stop', json.dumps('say "hi"\nthen stop')),
+        ("x" * 100_000, json.dumps("x" * 1_000)),
+    ],
+)
+def test_anchorhold_recall_reply(prompt: str, want: str):
+    # given
+    args = {"prompt": prompt, "session_id": "session-1"}
+
+    # when
+    got = asyncio.run(mcp_server.mcp.call_tool("anchorhold_recall", args))
+
+    # then
+    assert [c.type for c in got] == ["text"]
+    reply = json.loads(got[0].text)["hookSpecificOutput"]
+    assert reply["hookEventName"] == "UserPromptSubmit"
+    assert mcp_server.RECALL_TEST_PHRASE in reply["additionalContext"]
+    assert reply["additionalContext"].endswith(f"received this prompt: {want}")
+
+
+def test_anchorhold_recall_reset():
+    # given
+    args = {"session_id": "session-1"}
+
+    # when
+    got = asyncio.run(mcp_server.mcp.call_tool("anchorhold_recall_reset", args))
+
+    # then
+    assert [c.type for c in got] == ["text"]
+    assert json.loads(got[0].text) == {}

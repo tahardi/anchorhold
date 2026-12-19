@@ -25,8 +25,8 @@ Anchorhold searches, reads, and saves the user's Obsidian notes through a local 
 Searching:
 - Call anchorhold_search before opening, grepping, or globbing vault files directly. It is cheap, so search first \
 and read only the hits that matter with anchorhold_get_note.
-- Search again once you know what a task is about, for example after reading a card or an issue. Notes are added \
-to prompts automatically, but only from the user's words, so that cannot see what you learn later.
+- Search again once you know what a task is about, for example after reading a card or an issue. Automatic reading \
+only sees the user's words, not what you learn later.
 - Use mode "keyword" for exact names, ticket numbers, and identifiers, "semantic" for ideas with no shared words, \
 and the default "hybrid" otherwise.
 
@@ -49,7 +49,8 @@ Privacy:
 - Never copy text from a private vault into a shared vault, a pull request, a card, or any other shared place \
 unless the user asks.
 
-If results look stale or missing, anchorhold_status shows how fresh the index is and which vault saves go to.
+If results look stale or missing, anchorhold_status shows how fresh the index is and which vault saves go to. If a \
+note changed in the last few minutes, run anchorhold index in a shell first: it is quick and reads only what changed.
 """
 
 mcp = FastMCP("anchorhold", instructions=INSTRUCTIONS)

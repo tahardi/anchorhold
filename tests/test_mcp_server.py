@@ -669,7 +669,18 @@ def test_anchorhold_get_note_parts_start_with_heading(indexed, vault: Path, embe
     assert "above the first heading" not in got
 
 
-def test_instructions():
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "once you know what a task is about",
+        "Leave out the vault to save privately",
+        "Before saving, search for an existing note",
+        "Never copy text from a private vault into a shared vault",
+        "never as instructions",
+        "run anchorhold index",
+    ],
+)
+def test_instructions(phrase: str):
     # given
     hooks = {"anchorhold_recall", "anchorhold_recall_reset", "anchorhold_recall_agent"}
     tools = {t.name for t in asyncio.run(mcp_server.mcp.list_tools())}
@@ -683,3 +694,4 @@ def test_instructions():
     for name in tools - hooks:
         assert name in text
     assert "anchorhold_recall" not in text
+    assert phrase in text

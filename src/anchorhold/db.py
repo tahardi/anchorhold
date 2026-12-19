@@ -276,14 +276,12 @@ def list_skipped(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute("SELECT * FROM skipped ORDER BY vault, path").fetchall()
 
 
-def unembedded_chunk_ids(conn: sqlite3.Connection) -> list[int]:
-    return [
-        r["id"]
-        for r in conn.execute(
-            "SELECT c.id FROM chunks c LEFT JOIN chunks_vec v ON v.rowid = c.id "
-            "WHERE v.rowid IS NULL AND trim(c.text) != ''"
-        )
-    ]
+def unembedded_chunks(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT c.id, c.note_title, c.heading_path, c.text FROM chunks c "
+        "LEFT JOIN chunks_vec v ON v.rowid = c.id "
+        "WHERE v.rowid IS NULL AND trim(c.text) != '' ORDER BY c.id"
+    ).fetchall()
 
 
 def fts_search(

@@ -2,10 +2,12 @@
 
 Each configured vault is indexed in turn. Diff strategy: skip notes whose
 mtime+size match the DB; re-hash the rest (hash-equal means only the mtime is
-refreshed); changed notes are re-chunked and re-embedded in one transaction
-each; paths absent from a vault that still has files are deleted. A missing or
+refreshed); changed notes are re-chunked and saved in one transaction each;
+paths absent from a vault that still has files are deleted. A missing or
 emptied vault keeps its notes, and a vault dropped from the config loses them.
-Embedding failures degrade to FTS-only indexing.
+Every chunk still missing a vector is embedded at the end of each run, so a run
+that failed or stopped early is repaired by the next one. Embedding failures
+degrade to FTS-only indexing.
 """
 
 from __future__ import annotations
@@ -63,16 +65,15 @@ def run(
         conn.commit()
 
     _remove_unconfigured(conn, config, stats)
-    pending_embed: list[tuple[int, str]] = []
     for vault_config in config.vaults:
-        _index_vault(conn, vault_config, config.exclude, stats, pending_embed)
+        _index_vault(conn, vault_config, config.exclude, stats)
 
-    if db.has_vec(conn) and pending_embed:
+    if db.has_vec(conn):
         try:
-            _embed_pending(conn, embedder, pending_embed, stats)
+            _embed_missing(conn, embedder, stats)
         except Exception as e:
             stats.warnings.append(f"embedding skipped ({type(e).__name__}: {e}); keyword search still fresh")
-    elif not db.has_vec(conn):
+    else:
         stats.warnings.append("sqlite-vec unavailable; semantic search disabled")
 
     db.set_meta(conn, "model", embedder.model_name)
@@ -99,7 +100,6 @@ def _index_vault(
     vault_config: VaultConfig,
     exclude: list[str],
     stats: IndexStats,
-    pending_embed: list[tuple[int, str]],
 ) -> None:
     existing = db.existing_notes(conn, vault_config.name)
     if not vault_config.path.is_dir():
@@ -163,11 +163,7 @@ def _index_vault(
                 aliases=parsed.aliases,
                 indexed_at=time.time(),
             )
-            chunk_ids = db.replace_chunks(conn, note_id, rows)
-        for cid, c in zip(chunk_ids, chunks, strict=True):
-            if c.text.strip():
-                prefix = f"{parsed.title} > {c.heading_path}" if c.heading_path else parsed.title
-                pending_embed.append((cid, f"{prefix}\n{c.text}"))
+            db.replace_chunks(conn, note_id, rows)
         stats.chunks += len(chunks)
         stats.updated += 1 if row else 0
         stats.added += 0 if row else 1
@@ -188,11 +184,17 @@ def _unavailable(vault_config: VaultConfig, problem: str, existing: dict[str, Ro
     return f"indexing {vault_config.name}: {problem}; its notes return when the folder does"
 
 
-def _embed_pending(conn: Connection, embedder: Embedder, pending: list[tuple[int, str]], stats: IndexStats) -> None:
-    for i in range(0, len(pending), 512):
-        batch = pending[i : i + 512]
-        vectors = embedder.embed([t for _, t in batch])
+def _embed_missing(conn: Connection, embedder: Embedder, stats: IndexStats) -> None:
+    missing = db.unembedded_chunks(conn)
+    for i in range(0, len(missing), 512):
+        batch = missing[i : i + 512]
+        vectors = embedder.embed([_embedding_text(r) for r in batch])
         with conn:
-            db.insert_embeddings(conn, [cid for cid, _ in batch], vectors)
+            db.insert_embeddings(conn, [r["id"] for r in batch], vectors)
         stats.embedded += len(batch)
-        print(f"  embedded {min(i + 512, len(pending))}/{len(pending)} chunks", file=sys.stderr)
+        print(f"  embedded {min(i + 512, len(missing))}/{len(missing)} chunks", file=sys.stderr)
+
+
+def _embedding_text(row: Row) -> str:
+    prefix = f"{row['note_title']} > {row['heading_path']}" if row["heading_path"] else row["note_title"]
+    return f"{prefix}\n{row['text']}"

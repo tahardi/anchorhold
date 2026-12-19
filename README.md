@@ -96,7 +96,8 @@ first vault that is not shared; saving to a shared vault requires `--vault`.
 
 (Write `$HOME` out as an absolute path — cron's environment is minimal.)
 The log self-truncates at 1MB. If the embedding model isn't available, indexing
-degrades gracefully to keyword-only and logs a warning.
+degrades gracefully to keyword-only and logs a warning. The next index run
+embeds whatever was missed once the model is available.
 
 ## Windows
 

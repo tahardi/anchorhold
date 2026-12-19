@@ -521,6 +521,29 @@ def test_cmd_get_json_names_vault(conn, shared_config, embedder, capsys: pytest.
     assert (got["vault"], got["path"]) == ("shared", "ideas.md")
 
 
+@pytest.mark.parametrize(
+    "heading, want",
+    [
+        ("Page 1", ["", "Page 1"]),
+        ("Pag", ["", "Page 1", "Page 10"]),
+        (None, ["", "Page 1", "Page 10"]),
+    ],
+)
+def test_cmd_get_json_heading_match(vault: Path, embedder, conn, config, capsys, heading, want):
+    # given
+    (vault / "pages.md").write_text("intro\n\n# Page 1\n\none\n\n# Page 10\n\nten\n", encoding="utf-8")
+    indexer.run(conn, config, embedder=embedder)
+    args = argparse.Namespace(path="pages.md", heading=heading, json=True, vault=None)
+
+    # when
+    code = cli._cmd_get(conn, config, args)
+
+    # then
+    got = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert [s["heading"] for s in got["sections"]] == want
+
+
 @pytest.fixture
 def two_vault_env(shared_config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     lines = [

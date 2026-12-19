@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from anchorhold.note_parts import section_list, split_parts
+from anchorhold.note_parts import leading_line, section_list, split_parts
 
 WITH_HEADINGS = "intro\n\n" + "".join(f"# Part {i}\n\n" + "word " * 2000 + "\n\n" for i in range(8))
 BLANK_LINES = "".join("line " * 2000 + "\n\n" for _ in range(10))
@@ -52,3 +52,23 @@ def test_section_list(headings: int, want_last: str):
     # then
     assert got.split("\n")[-1] == want_last
     assert "- Heading 100" not in got
+
+
+@pytest.mark.parametrize(
+    "text, want",
+    [
+        ("#xena-vm marker\n\n# Title\n\nbody\n", "#xena-vm marker"),
+        ("\n\n  first line\nsecond line\n\n# Title\n", "first line"),
+        ("---\nsource: x\n---\nafter frontmatter\n# Title\n", "after frontmatter"),
+        ("y" * 300, "y" * 200),
+        ("# Title\n\nbody\n", ""),
+        ("", ""),
+    ],
+    ids=["marker", "blank-lines", "frontmatter", "long-line", "starts-with-heading", "empty"],
+)
+def test_leading_line(text: str, want: str):
+    # when
+    got = leading_line(text)
+
+    # then
+    assert got == want

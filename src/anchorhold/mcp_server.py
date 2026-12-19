@@ -120,7 +120,7 @@ def anchorhold_get_note(
         if part == 1 and listed:
             header += f"\nsections (pass heading to read one):\n{listed}"
         if part > 1 and leading_line(text):
-            header += f"\n{leading_line(text)}"
+            header += f"\nabove the first heading: {leading_line(text)}"
 
     return f"{header}\n{parts[part - 1]}"
 

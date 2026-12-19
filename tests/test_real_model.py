@@ -52,7 +52,7 @@ def test_semantic_search_finds_end_of_long_section(tmp_path):
     while len(gardening) < 4000:
         gardening += GARDENING[len(gardening) % len(GARDENING)] + " "
     notes = {
-        "garden.md": f"# Garden Journal\n\n{gardening.strip()}\n\n{SOURDOUGH}\n",
+        "garden.md": f"# Garden Journal\n\n{gardening.strip()}\n{SOURDOUGH}\n",
         "car.md": "# Car\n\nChange the engine oil every five thousand miles and check the tire pressure monthly.\n",
         "taxes.md": "# Taxes\n\nGather the receipts and income forms before filing the return in April.\n",
         "hiking.md": "# Hiking\n\nPack water, a map, and a rain jacket for the ridge trail in the mountains.\n",

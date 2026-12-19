@@ -1,8 +1,22 @@
-# Copy to ~/.config/anchorhold/config.toml and set your vault path.
-# Env overrides: ANCHORHOLD_VAULT, ANCHORHOLD_DB
-
-vault = "~/obsidian/config/MyVault"
+# Copy to ~/.config/anchorhold/config.toml and set your vault paths.
+# Env overrides: ANCHORHOLD_VAULT (one private vault, own index), ANCHORHOLD_DB
 # db defaults to ~/.local/state/anchorhold/index.db
+# On Windows, put paths in single quotes so backslashes stay as typed:
+# path = 'C:\Users\you\Documents\notes'
+
+[[vaults]]
+name = "personal"
+path = "~/Documents/notes"
+
+[[vaults]]
+name = "shared"
+path = "~/Dropbox/shared-notes"
+shared = true
+# recall = false keeps a vault out of automatic reading but still searchable.
+
+[recall]
+enabled = true
+min_similarity = 0.5
 
 [index]
 exclude = [".obsidian", ".trash", ".git", ".smart-env"]

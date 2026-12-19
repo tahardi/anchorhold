@@ -41,8 +41,10 @@ def run(
     embedder: Embedder | None = None,
 ) -> IndexStats:
     stats = IndexStats()
-    if config.vault is None or not config.vault.is_dir():
-        stats.warnings.append(f"vault not found: {config.vault} — nothing to index")
+    write_vault = config.write_vault()
+    root = write_vault.path if write_vault else None
+    if root is None or not root.is_dir():
+        stats.warnings.append(f"vault not found: {root} — nothing to index")
         return stats
 
     embedder = embedder or Embedder()
@@ -58,7 +60,7 @@ def run(
         conn.commit()
 
     existing = db.existing_notes(conn)
-    on_disk = vault.scan(config.vault, config.exclude)
+    on_disk = vault.scan(root, config.exclude)
     seen: set[str] = set()
     pending_embed: list[tuple[int, str]] = []  # (chunk_id, embedding input)
 

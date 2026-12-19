@@ -31,7 +31,7 @@ def write_note(config: Config, path: str, content: str, mode: str = "create") ->
     if mode not in MODES:
         raise WriteError(f"unknown mode {mode!r}; expected one of: {', '.join(MODES)}")
     rel = _resolve(config, path)
-    target = config.vault / rel
+    target = _root(config) / rel
 
     existed = target.exists()
     if existed and not target.is_file():
@@ -53,8 +53,7 @@ def write_note(config: Config, path: str, content: str, mode: str = "create") ->
 
 def _resolve(config: Config, path: str) -> Path:
     """Validate a user-supplied path down to a safe vault-relative Path."""
-    if config.vault is None or not config.vault.is_dir():
-        raise WriteError(f"vault not found: {config.vault}")
+    root = _root(config)
     if not path or not path.strip() or path.strip() in (".", ".."):
         raise WriteError("empty path")
 
@@ -77,7 +76,15 @@ def _resolve(config: Config, path: str) -> Path:
 
     # '..' and hidden parts are gone; symlinks inside the vault are the one
     # remaining way out, which resolution catches.
-    root = config.vault.resolve()
+    root = root.resolve()
     if not (root / rel).resolve().is_relative_to(root):
         raise WriteError("path escapes the vault (symlink)")
     return rel
+
+
+def _root(config: Config) -> Path:
+    write_vault = config.write_vault()
+    root = write_vault.path if write_vault else None
+    if root is None or not root.is_dir():
+        raise WriteError(f"vault not found: {root}")
+    return root

@@ -354,6 +354,28 @@ def test_index_log_option_records_config_error(
     code = cli.main(["index", "--quiet", "--log", str(log)])
 
     # then
-    assert code == 1
-    assert "TOMLDecodeError" in log.read_text(encoding="utf-8")
+    assert code == 2
+    assert "use single quotes around Windows paths" in log.read_text(encoding="utf-8")
     assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("command", [["index"], ["search", "tea"], ["get", "recipes.md"], ["status"], ["write", "x"]])
+def test_main_reports_config_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: list[str],
+) -> None:
+    # given
+    monkeypatch.delenv("ANCHORHOLD_VAULT", raising=False)
+    monkeypatch.setenv("ANCHORHOLD_DB", str(tmp_path / "index.db"))
+    bad_config = tmp_path / "config.toml"
+    bad_config.write_text('[[vaults]]\nname = "My Notes"\npath = "notes"\n', encoding="utf-8")
+    monkeypatch.setattr(config_mod, "CONFIG_PATH", bad_config)
+
+    # when
+    code = cli.main(command)
+
+    # then
+    assert code == 2
+    assert capsys.readouterr().err.startswith("reading config: vault name 'My Notes'")

@@ -1,10 +1,19 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
 
 from anchorhold import config as config_mod
+from anchorhold.vault_config import VaultConfig
+
+
+@pytest.fixture
+def clean_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    monkeypatch.delenv("ANCHORHOLD_VAULT", raising=False)
+    monkeypatch.delenv("ANCHORHOLD_DB", raising=False)
+    return monkeypatch
 
 
 @pytest.mark.parametrize(
@@ -16,12 +25,10 @@ from anchorhold import config as config_mod
 )
 def test_load_reads_config_with_or_without_bom(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    clean_env: pytest.MonkeyPatch,
     raw: bytes,
 ) -> None:
     # given
-    monkeypatch.delenv("ANCHORHOLD_VAULT", raising=False)
-    monkeypatch.delenv("ANCHORHOLD_DB", raising=False)
     path = tmp_path / "config.toml"
     path.write_bytes(raw)
 
@@ -30,3 +37,194 @@ def test_load_reads_config_with_or_without_bom(
 
     # then
     assert cfg.default_limit == 3
+
+
+TWO_VAULTS = """
+db = "{tmp}/index.db"
+
+[[vaults]]
+name = "personal"
+path = "{tmp}/notes"
+
+[[vaults]]
+name = "shared"
+path = "{tmp}/shared-notes"
+shared = true
+recall = false
+"""
+
+
+@pytest.mark.parametrize(
+    "toml, env, expected_vaults, expected_db, expected_recall",
+    [
+        pytest.param(
+            TWO_VAULTS,
+            {},
+            [
+                VaultConfig("personal", Path("{tmp}/notes")),
+                VaultConfig("shared", Path("{tmp}/shared-notes"), shared=True, recall=False),
+            ],
+            Path("{tmp}/index.db"),
+            (True, 0.5),
+            id="two-vaults-in-order-with-defaults",
+        ),
+        pytest.param(
+            'vault = "~/notes"\n',
+            {},
+            [VaultConfig("personal", Path("~/notes").expanduser())],
+            config_mod.DEFAULT_DB,
+            (True, 0.5),
+            id="single-vault-setting-is-private-personal",
+        ),
+        pytest.param(
+            TWO_VAULTS,
+            {"ANCHORHOLD_VAULT": "{tmp}/one-off"},
+            [VaultConfig("personal", Path("{tmp}/one-off"))],
+            config_mod.DEFAULT_DB.parent / "env-index.db",
+            (True, 0.5),
+            id="env-vault-replaces-vaults-and-uses-own-index",
+        ),
+        pytest.param(
+            TWO_VAULTS,
+            {"ANCHORHOLD_VAULT": "{tmp}/one-off", "ANCHORHOLD_DB": "{tmp}/one-off.db"},
+            [VaultConfig("personal", Path("{tmp}/one-off"))],
+            Path("{tmp}/one-off.db"),
+            (True, 0.5),
+            id="env-vault-with-env-db",
+        ),
+        pytest.param(
+            None,
+            {},
+            [],
+            config_mod.DEFAULT_DB,
+            (True, 0.5),
+            id="no-file-no-vaults",
+        ),
+        pytest.param(
+            "[recall]\nenabled = false\nmin_similarity = 0.7\n",
+            {},
+            [],
+            config_mod.DEFAULT_DB,
+            (False, 0.7),
+            id="recall-section",
+        ),
+    ],
+)
+def test_load_vaults(
+    tmp_path: Path,
+    clean_env: pytest.MonkeyPatch,
+    toml: str | None,
+    env: dict[str, str],
+    expected_vaults: list[VaultConfig],
+    expected_db: Path,
+    expected_recall: tuple[bool, float],
+) -> None:
+    # given
+    tmp = tmp_path.as_posix()
+    path = tmp_path / "config.toml"
+    if toml is not None:
+        path.write_text(toml.format(tmp=tmp), encoding="utf-8")
+    for key, value in env.items():
+        clean_env.setenv(key, value.format(tmp=tmp))
+
+    # when
+    cfg = config_mod.load(path)
+
+    # then
+    assert cfg.vaults == [
+        VaultConfig(v.name, Path(str(v.path).format(tmp=tmp)), shared=v.shared, recall=v.recall)
+        for v in expected_vaults
+    ]
+    assert cfg.db == Path(str(expected_db).format(tmp=tmp))
+    assert (cfg.recall_enabled, cfg.min_similarity) == expected_recall
+
+
+def _symlinked_twice(tmp_path: Path) -> str:
+    real = tmp_path / "real"
+    real.mkdir()
+    try:
+        os.symlink(real, tmp_path / "link", target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("cannot create symbolic links here")
+    return _vaults(("a", "real"), ("b", "link"))
+
+
+def _vaults(*entries: tuple[str, str]) -> str:
+    return "".join(f'[[vaults]]\nname = "{name}"\npath = "{{tmp}}/{path}"\n\n' for name, path in entries)
+
+
+@pytest.mark.parametrize(
+    "toml, expected",
+    [
+        pytest.param(
+            'vault = "{tmp}/old"\n\n' + _vaults(("personal", "new")),
+            "both vault and [[vaults]]",
+            id="both-vault-and-vaults",
+        ),
+        pytest.param(_vaults(("notes", "a"), ("notes", "b")), "'notes'", id="repeated-name"),
+        pytest.param(_vaults(("My Notes", "a")), "'My Notes'", id="bad-name"),
+        pytest.param('[[vaults]]\nname = "notes"\n', "'notes'", id="missing-path"),
+        pytest.param(_vaults(("outer", "notes"), ("inner", "notes/shared")), "'inner'", id="nested-vaults"),
+        pytest.param(_symlinked_twice, "'b'", id="same-folder-through-symlink"),
+        pytest.param(
+            'vault = "C:\\Users\\you\\notes"\n',
+            "use single quotes around Windows paths",
+            id="invalid-toml-windows-path",
+        ),
+        pytest.param('vault = "unclosed\n', "line 1", id="invalid-toml"),
+        pytest.param("[recall]\nmin_similarity = 2\n", "min_similarity = 2", id="similarity-out-of-range"),
+    ],
+)
+def test_load_rejects(
+    tmp_path: Path,
+    clean_env: pytest.MonkeyPatch,
+    toml,
+    expected: str,
+) -> None:
+    # given
+    text = toml(tmp_path) if callable(toml) else toml
+    path = tmp_path / "config.toml"
+    path.write_text(text.replace("{tmp}", tmp_path.as_posix()), encoding="utf-8")
+
+    # when
+    with pytest.raises(config_mod.ConfigError) as caught:
+        config_mod.load(path)
+
+    # then
+    message = str(caught.value)
+    assert message.startswith("reading config:")
+    assert expected in message
+
+
+def test_Config_vault(tmp_path: Path) -> None:
+    # given
+    personal = VaultConfig("personal", tmp_path / "notes")
+    cfg = config_mod.Config(vaults=[personal], db=tmp_path / "index.db")
+
+    # when
+    found, missing = cfg.vault("personal"), cfg.vault("other")
+
+    # then
+    assert (found, missing) == (personal, None)
+
+
+@pytest.mark.parametrize(
+    "vaults, expected",
+    [
+        pytest.param([("team", True), ("personal", False), ("work", False)], "personal", id="first-private"),
+        pytest.param([("team", True)], None, id="all-shared"),
+        pytest.param([], None, id="no-vaults"),
+    ],
+)
+def test_Config_write_vault(tmp_path: Path, vaults: list[tuple[str, bool]], expected: str | None) -> None:
+    # given
+    cfg = config_mod.Config(
+        vaults=[VaultConfig(name, tmp_path / name, shared=shared) for name, shared in vaults],
+        db=tmp_path / "index.db",
+    )
+
+    # when
+    found = cfg.write_vault()
+
+    # then
+    assert (found.name if found else None) == expected

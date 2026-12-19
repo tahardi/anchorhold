@@ -13,7 +13,7 @@ from typing import TextIO
 from . import config as config_mod
 from . import db as db_mod
 from .chunker import sections
-from .reader import read_note
+from .reader import ReadError, locate, read_note
 
 MAX_LOG_BYTES = 1_000_000
 LOG_PATH = Path("~/.local/state/anchorhold/cron.log").expanduser()
@@ -43,6 +43,7 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--semantic", action="store_true", help="vector only")
     p_search.add_argument("--tag", action="append", default=[], help="filter by note tag (repeatable)")
     p_search.add_argument("--chunks", action="store_true", help="return every matching chunk, not best-per-note")
+    p_search.add_argument("--vault", help="search only this vault")
     p_search.add_argument("--json", action="store_true")
 
     p_get = sub.add_parser("get", help="print a note (or one section) from the vault")
@@ -51,6 +52,7 @@ def main(argv: list[str] | None = None) -> int:
         "--heading",
         help="only the section whose heading path contains this, plus any text above the first heading",
     )
+    p_get.add_argument("--vault", help="read from this vault when the path matches in several")
     p_get.add_argument("--json", action="store_true")
 
     p_status = sub.add_parser("status", help="index freshness and counts")
@@ -58,6 +60,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_write = sub.add_parser("write", help="create or update a note (guard-railed), then reindex")
     p_write.add_argument("path", help="vault-relative path; .md added if missing")
+    p_write.add_argument("--vault", help="write to this vault (default: the first vault that is not shared)")
     p_write.add_argument("--content", help="note body (default: read from stdin)")
     wmode = p_write.add_mutually_exclusive_group()
     wmode.add_argument("--overwrite", action="store_true", help="replace an existing note")
@@ -141,12 +144,12 @@ def _cmd_write(cfg, args) -> int:
         return 1
     mode = "overwrite" if args.overwrite else "append" if args.append else "create"
     try:
-        result = writer.write_note(cfg, args.path, content, mode=mode)
+        result = writer.write_note(cfg, args.path, content, mode=mode, vault=args.vault)
     except writer.WriteError as e:
         print(f"rejected: {e}", file=sys.stderr)
         return 1
     verb = "created" if result.created else {"overwrite": "overwrote", "append": "appended"}[mode]
-    print(f"{verb}: {result.path}")
+    print(f"{verb}: {result.vault}:{result.path}")
     if args.no_index:
         return 0
     conn = db_mod.connect(cfg.db)
@@ -162,6 +165,9 @@ def _cmd_write(cfg, args) -> int:
 def _cmd_search(conn, cfg, args) -> int:
     from . import search as search_mod
 
+    if args.vault and cfg.vault(args.vault) is None:
+        print(f"searching: no vault named: {args.vault}", file=sys.stderr)
+        return 1
     mode = "keyword" if args.keyword else "semantic" if args.semantic else "hybrid"
     results = search_mod.search(
         conn,
@@ -169,6 +175,7 @@ def _cmd_search(conn, cfg, args) -> int:
         limit=args.limit or cfg.default_limit,
         mode=mode,
         tags=args.tag,
+        vaults=[args.vault] if args.vault else None,
         collapse=not args.chunks,
     )
     if args.json:
@@ -178,27 +185,23 @@ def _cmd_search(conn, cfg, args) -> int:
         print("no results")
         return 1
     for r in results:
-        loc = f"{r.path} § {r.heading_path}" if r.heading_path else r.path
+        loc = f"{r.vault}:{r.path}" + (f" § {r.heading_path}" if r.heading_path else "")
         print(f"{r.score:.4f}  {loc}  (~{r.token_estimate} tok, {'+'.join(r.sources)})")
         print(f"        {r.snippet}")
     return 0
 
 
 def _cmd_get(conn, cfg, args) -> int:
-    row = db_mod.get_note_by_path(conn, args.path)
-    if row is None:
-        print(f"note not found (or ambiguous suffix): {args.path}", file=sys.stderr)
-        return 1
-
-    note_vault = cfg.vault(row["vault"])
-    if note_vault is None:
-        print(f"reading note: no vault named: {row['vault']}", file=sys.stderr)
+    try:
+        row, file = locate(conn, cfg, args.path, args.vault)
+    except ReadError as e:
+        print(e, file=sys.stderr)
         return 1
 
     try:
-        text = read_note(note_vault.path, row["path"], args.heading)
+        text = read_note(file, args.heading)
     except FileNotFoundError:
-        print(f"note not found (or ambiguous suffix): {args.path}", file=sys.stderr)
+        print(f"reading note: note not found: {args.path}", file=sys.stderr)
         return 1
 
     if text is None:
@@ -207,11 +210,12 @@ def _cmd_get(conn, cfg, args) -> int:
 
     if args.json:
         needle = (args.heading or "").lower()
-        raw = (note_vault.path / row["path"]).read_text(encoding="utf-8")
+        raw = file.read_text(encoding="utf-8")
         matched = [s for s in sections(raw) if not s[0] or needle in s[0].lower()]
         print(
             json.dumps(
                 {
+                    "vault": row["vault"],
                     "path": row["path"],
                     "title": row["title"],
                     "tags": json.loads(row["tags"]),
@@ -222,7 +226,7 @@ def _cmd_get(conn, cfg, args) -> int:
         )
         return 0
 
-    print(f"# {row['title']}  ({row['path']})")
+    print(f"# {row['title']}  ({row['vault']}:{row['path']})")
     tags = json.loads(row["tags"])
     if tags:
         print(f"tags: {', '.join(tags)}")

@@ -1,6 +1,7 @@
 import pytest
 
 from anchorhold import indexer, writer
+from anchorhold.config import Config
 from anchorhold.vault_config import VaultConfig
 
 
@@ -52,44 +53,90 @@ def test_unknown_mode(config):
         writer.write_note(config, "x.md", "x", mode="replace")
 
 
-def test_absolute_path_rejected(config, tmp_path):
+@pytest.fixture(params=[None, "shared"], ids=["default-vault", "shared-vault"])
+def target(request, shared_config):
+    return shared_config, request.param, shared_config.vault(request.param or "personal").path
+
+
+def test_absolute_path_rejected(target, tmp_path):
+    # given
+    config, name, _ = target
+    outside = tmp_path / "outside.md"
+
+    # when
     with pytest.raises(writer.WriteError, match="absolute"):
-        writer.write_note(config, str(tmp_path / "outside.md"), "x")
+        writer.write_note(config, str(outside), "x", vault=name)
+
+    # then
+    assert not outside.exists()
 
 
-def test_parent_traversal_rejected(config, vault):
-    for bad in ("../outside.md", "a/../../outside.md", ".."):
-        with pytest.raises(writer.WriteError):
-            writer.write_note(config, bad, "x")
-    assert not (vault.parent / "outside.md").exists()
+@pytest.mark.parametrize("bad", ["../outside.md", "a/../../outside.md", ".."])
+def test_parent_traversal_rejected(target, bad: str):
+    # given
+    config, name, root = target
+
+    # when
+    with pytest.raises(writer.WriteError):
+        writer.write_note(config, bad, "x", vault=name)
+
+    # then
+    assert not (root.parent / "outside.md").exists()
 
 
-def test_hidden_rejected(config):
-    for bad in (".obsidian/snippet.md", "notes/.hidden.md"):
-        with pytest.raises(writer.WriteError, match="hidden"):
-            writer.write_note(config, bad, "x")
+@pytest.mark.parametrize("bad", [".obsidian/snippet.md", "notes/.hidden.md"])
+def test_hidden_rejected(target, bad: str):
+    # given
+    config, name, root = target
+
+    # when
+    with pytest.raises(writer.WriteError, match="hidden"):
+        writer.write_note(config, bad, "x", vault=name)
+
+    # then
+    assert not (root / bad).exists()
 
 
-def test_excluded_dir_rejected(config):
+def test_excluded_dir_rejected(target):
+    # given
+    config, name, root = target
     config.exclude.append("archive")
+
+    # when
     with pytest.raises(writer.WriteError, match="excluded"):
-        writer.write_note(config, "archive/old.md", "x")
+        writer.write_note(config, "archive/old.md", "x", vault=name)
+
+    # then
+    assert not (root / "archive").exists()
 
 
-def test_non_md_rejected(config):
+def test_non_md_rejected(target):
+    # given
+    config, name, root = target
+
+    # when
     with pytest.raises(writer.WriteError, match="only .md"):
-        writer.write_note(config, "script.sh", "x")
+        writer.write_note(config, "script.sh", "x", vault=name)
+
+    # then
+    assert not (root / "script.sh").exists()
 
 
-def test_symlink_escape_rejected(config, tmp_path, vault):
+def test_symlink_escape_rejected(target, tmp_path):
+    # given
+    config, name, root = target
     outside = tmp_path / "outside"
     outside.mkdir()
     try:
-        (vault / "link").symlink_to(outside)
+        (root / "link").symlink_to(outside)
     except OSError:
         pytest.skip("creating symlinks needs Developer Mode or admin on Windows")
+
+    # when
     with pytest.raises(writer.WriteError, match="symlink"):
-        writer.write_note(config, "link/note.md", "x")
+        writer.write_note(config, "link/note.md", "x", vault=name)
+
+    # then
     assert not (outside / "note.md").exists()
 
 
@@ -160,4 +207,44 @@ def test_write_note_without_private_vault(config, vault):
         writer.write_note(config, "x.md", "x")
 
     # then
-    assert str(caught.value) == "no private vault configured"
+    assert str(caught.value) == "no private vault configured; naming a shared vault is required"
+
+
+@pytest.mark.parametrize(
+    "vaults, vault, written, error",
+    [
+        pytest.param([("shared", True), ("personal", False)], None, "personal", None, id="default-private"),
+        pytest.param([("personal", False), ("shared", True)], "shared", "shared", None, id="named-shared"),
+        pytest.param([("shared", True)], None, None, "naming a shared vault is required", id="only-shared"),
+        pytest.param([("personal", False)], "work", None, "no vault named: work", id="unknown"),
+    ],
+)
+def test_write_note_vault(
+    tmp_path,
+    vaults: list[tuple[str, bool]],
+    vault: str | None,
+    written: str | None,
+    error: str | None,
+):
+    # given
+    for name, _ in vaults:
+        (tmp_path / name).mkdir()
+    config = Config(
+        vaults=[VaultConfig(name, tmp_path / name, shared=shared) for name, shared in vaults],
+        db=tmp_path / "index.db",
+    )
+
+    # when
+    if error:
+        with pytest.raises(writer.WriteError, match=error):
+            writer.write_note(config, "inbox/idea.md", "# Idea\n\nbody\n", vault=vault)
+        result = None
+    else:
+        result = writer.write_note(config, "inbox/idea.md", "# Idea\n\nbody\n", vault=vault)
+
+    # then
+    saved = sorted(p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*.md"))
+    assert saved == ([f"{written}/inbox/idea.md"] if written else [])
+    if result:
+        assert result.vault == written
+        assert b"\r" not in (tmp_path / written / "inbox/idea.md").read_bytes()

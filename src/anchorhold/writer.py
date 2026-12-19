@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .config import NO_PRIVATE_VAULT, Config
+from .vault_config import VaultConfig
 
 MODES = ("create", "overwrite", "append")
 
@@ -22,16 +23,24 @@ class WriteError(ValueError):
 
 @dataclass
 class WriteResult:
+    vault: str
     path: str  # vault-relative posix path, as the indexer stores it
     abs_path: Path
     created: bool
 
 
-def write_note(config: Config, path: str, content: str, mode: str = "create") -> WriteResult:
+def write_note(
+    config: Config,
+    path: str,
+    content: str,
+    mode: str = "create",
+    vault: str | None = None,
+) -> WriteResult:
     if mode not in MODES:
         raise WriteError(f"unknown mode {mode!r}; expected one of: {', '.join(MODES)}")
-    rel = _resolve(config, path)
-    target = _root(config) / rel
+    target_vault = _vault(config, vault)
+    rel = _resolve(config, target_vault.path, path)
+    target = target_vault.path / rel
 
     existed = target.exists()
     if existed and not target.is_file():
@@ -48,12 +57,13 @@ def write_note(config: Config, path: str, content: str, mode: str = "create") ->
     else:
         target.write_text(content, encoding="utf-8", newline="")
 
-    return WriteResult(path=rel.as_posix(), abs_path=target, created=not existed)
+    return WriteResult(vault=target_vault.name, path=rel.as_posix(), abs_path=target, created=not existed)
 
 
-def _resolve(config: Config, path: str) -> Path:
+def _resolve(config: Config, root: Path, path: str) -> Path:
     """Validate a user-supplied path down to a safe vault-relative Path."""
-    root = _root(config)
+    if not root.is_dir():
+        raise WriteError(f"vault not found: {root}")
     if not path or not path.strip() or path.strip() in (".", ".."):
         raise WriteError("empty path")
 
@@ -82,11 +92,13 @@ def _resolve(config: Config, path: str) -> Path:
     return rel
 
 
-def _root(config: Config) -> Path:
-    write_vault = config.write_vault()
-    if write_vault is None:
-        raise WriteError(NO_PRIVATE_VAULT)
-    root = write_vault.path
-    if not root.is_dir():
-        raise WriteError(f"vault not found: {root}")
-    return root
+def _vault(config: Config, name: str | None) -> VaultConfig:
+    if name is None:
+        write_vault = config.write_vault()
+        if write_vault is None:
+            raise WriteError(f"{NO_PRIVATE_VAULT}; naming a shared vault is required")
+        return write_vault
+    named = config.vault(name)
+    if named is None:
+        raise WriteError(f"writing note: no vault named: {name}")
+    return named

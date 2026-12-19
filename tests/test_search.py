@@ -1,3 +1,5 @@
+import struct
+
 import pytest
 
 from anchorhold import db as db_mod
@@ -86,3 +88,37 @@ def test_search_hit_carries_vm_tag(vm_note, conn, config, embedder):
     assert results[0].path == vm_note
     assert results[0].heading_path == "Release Steps"
     assert "xena-vm" in results[0].tags
+
+
+@pytest.mark.parametrize("mode", ["keyword", "semantic", "hybrid"])
+@pytest.mark.parametrize("vaults", [None, ["shared"], ["personal"]])
+def test_search_vaults(conn, shared_config, embedder, mode: str, vaults: list[str] | None):
+    # given
+    indexer.run(conn, shared_config, embedder=embedder)
+    allowed = set(vaults or ["personal", "shared"])
+
+    # when
+    results = search_mod.search(conn, "ideas", mode=mode, vaults=vaults, embedder=embedder)
+
+    # then
+    assert {r.vault for r in results} == allowed
+    assert all(r.to_dict()["vault"] == r.vault for r in results)
+    assert all((r.similarity is None) == ("semantic" not in r.sources) for r in results)
+
+
+def test_search_similarity(conn, shared_config, embedder):
+    # given
+    indexer.run(conn, shared_config, embedder=embedder)
+    query = "visit the lake"
+
+    # when
+    results = search_mod.search(conn, query, mode="semantic", collapse=False, embedder=embedder)
+
+    # then
+    wanted = embedder.embed_one(query)
+    for r in results:
+        blob = conn.execute("SELECT embedding FROM chunks_vec WHERE rowid=?", (r.chunk_id,)).fetchone()[0]
+        stored = struct.unpack(f"{db_mod.EMBEDDING_DIM}f", blob)
+        assert r.similarity == pytest.approx(sum(a * b for a, b in zip(wanted, stored, strict=True)), abs=1e-4)
+    assert results[0].path == "plans.md"
+    assert results[0].similarity > results[-1].similarity

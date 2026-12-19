@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import argparse
 import io
+import json
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -461,3 +463,134 @@ def test_get_shared_vault(
     # then
     assert code == 0
     assert "visit the lake in spring" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "path, vault, out, err, code",
+    [
+        pytest.param(
+            "ideas.md",
+            None,
+            "",
+            "reading note: several notes match, pass vault:\npersonal: ideas.md\nshared: ideas.md" + "\n",
+            1,
+            id="ambiguous",
+        ),
+        pytest.param(
+            "ideas.md", "shared", "# Ideas  (shared:ideas.md)\n# Ideas\n\npaint the fence blue\n", "", 0, id="named"
+        ),
+        pytest.param("ideas.md", "work", "", "reading note: no vault named: work\n", 1, id="unknown"),
+        pytest.param("plans.md", "personal", "", "reading note: note not found: plans.md\n", 1, id="other-vault"),
+    ],
+)
+def test_cmd_get_vault(
+    conn,
+    shared_config,
+    embedder,
+    capsys: pytest.CaptureFixture[str],
+    path: str,
+    vault: str | None,
+    out: str,
+    err: str,
+    code: int,
+) -> None:
+    # given
+    indexer.run(conn, shared_config, embedder=embedder)
+    capsys.readouterr()
+    args = argparse.Namespace(path=path, heading=None, json=False, vault=vault)
+
+    # when
+    got = cli._cmd_get(conn, shared_config, args)
+
+    # then
+    captured = capsys.readouterr()
+    assert (got, captured.out, captured.err) == (code, out, err)
+
+
+def test_cmd_get_json_names_vault(conn, shared_config, embedder, capsys: pytest.CaptureFixture[str]) -> None:
+    # given
+    indexer.run(conn, shared_config, embedder=embedder)
+    args = argparse.Namespace(path="ideas.md", heading=None, json=True, vault="shared")
+
+    # when
+    code = cli._cmd_get(conn, shared_config, args)
+
+    # then
+    got = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert (got["vault"], got["path"]) == ("shared", "ideas.md")
+
+
+@pytest.fixture
+def two_vault_env(shared_config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    lines = [
+        f'[[vaults]]\nname = "{v.name}"\npath = "{v.path.as_posix()}"\nshared = {str(v.shared).lower()}\n'
+        for v in shared_config.vaults
+    ]
+    config_file = tmp_path / "two-vaults.toml"
+    config_file.write_text("\n".join(lines), encoding="utf-8")
+    monkeypatch.setattr(config_mod, "CONFIG_PATH", config_file)
+    monkeypatch.delenv("ANCHORHOLD_VAULT", raising=False)
+    monkeypatch.setenv("ANCHORHOLD_DB", str(shared_config.db))
+    return shared_config
+
+
+@pytest.mark.parametrize(
+    "flags, out, err, code, written",
+    [
+        pytest.param([], "created: personal:todo.md\n", "", 0, ["personal"], id="default"),
+        pytest.param(["--vault", "shared"], "created: shared:todo.md\n", "", 0, ["shared"], id="shared"),
+        pytest.param(["--vault", "work"], "", "rejected: writing note: no vault named: work\n", 1, [], id="unknown"),
+    ],
+)
+def test_write_names_vault(
+    two_vault_env,
+    capsys: pytest.CaptureFixture[str],
+    flags: list[str],
+    out: str,
+    err: str,
+    code: int,
+    written: list[str],
+) -> None:
+    # given
+    args = ["write", "todo", "--content", "x", "--no-index", *flags]
+
+    # when
+    got = cli.main(args)
+
+    # then
+    captured = capsys.readouterr()
+    assert (got, captured.out, captured.err) == (code, out, err)
+    assert [v.name for v in two_vault_env.vaults if (v.path / "todo.md").exists()] == written
+
+
+@pytest.mark.parametrize(
+    "flags, want, code",
+    [
+        pytest.param([], ["personal:ideas.md § Ideas", "shared:ideas.md § Ideas"], 0, id="all"),
+        pytest.param(["--vault", "shared"], ["shared:ideas.md § Ideas"], 0, id="shared"),
+        pytest.param(["--vault", "work"], [], 1, id="unknown"),
+    ],
+)
+def test_search_names_vault(
+    two_vault_env,
+    conn,
+    embedder,
+    capsys: pytest.CaptureFixture[str],
+    flags: list[str],
+    want: list[str],
+    code: int,
+) -> None:
+    # given
+    indexer.run(conn, two_vault_env, embedder=embedder)
+    capsys.readouterr()
+
+    # when
+    got = cli.main(["search", "ideas", "--keyword", *flags])
+
+    # then
+    captured = capsys.readouterr()
+    assert got == code
+    assert sorted(line.split("  ")[1] for line in captured.out.splitlines() if not line.startswith(" ")) == want
+    if code:
+        assert captured.err == "searching: no vault named: work\n"

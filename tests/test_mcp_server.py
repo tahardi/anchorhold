@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 
 from anchorhold import cli, indexer, mcp_server
+from anchorhold import config as config_mod
+from anchorhold import db as db_mod
 from anchorhold.vault_config import VaultConfig
 
 
@@ -37,8 +39,8 @@ def test_anchorhold_get_note(indexed, vm_note: str, vm_marker: str, heading: str
 @pytest.mark.parametrize(
     "heading, want",
     [
-        (None, "# Release Steps  (plain.md)\n# Release Steps\n\nplain body\n"),
-        ("Release Steps", "# Release Steps  (plain.md)\n# Release Steps\n\nplain body"),
+        (None, "# Release Steps  (personal:plain.md)\n# Release Steps\n\nplain body\n"),
+        ("Release Steps", "# Release Steps  (personal:plain.md)\n# Release Steps\n\nplain body"),
     ],
 )
 def test_anchorhold_get_note_untagged(indexed, heading: str | None, want: str):
@@ -66,7 +68,7 @@ def test_anchorhold_get_note_unknown_heading(indexed, vm_note: str):
 @pytest.mark.parametrize("heading", [None, "Release Steps"])
 def test_cmd_get_keeps_marker_and_tags(indexed, vm_note: str, vm_marker: str, config, capsys, heading: str | None):
     # given
-    args = argparse.Namespace(path=vm_note, heading=heading, json=False)
+    args = argparse.Namespace(path=vm_note, heading=heading, json=False, vault=None)
 
     # when
     code = cli._cmd_get(indexed, config, args)
@@ -81,19 +83,19 @@ def test_cmd_get_keeps_marker_and_tags(indexed, vm_note: str, vm_marker: str, co
 
 def test_cmd_get_untagged(indexed, config, capsys):
     # given
-    args = argparse.Namespace(path="plain.md", heading="Release Steps", json=False)
+    args = argparse.Namespace(path="plain.md", heading="Release Steps", json=False, vault=None)
 
     # when
     code = cli._cmd_get(indexed, config, args)
 
     # then
     assert code == 0
-    assert capsys.readouterr().out == "# Release Steps  (plain.md)\n# Release Steps\n\nplain body"
+    assert capsys.readouterr().out == "# Release Steps  (personal:plain.md)\n# Release Steps\n\nplain body"
 
 
 def test_cmd_get_json_keeps_leading_section(indexed, vm_note: str, vm_marker: str, config, capsys):
     # given
-    args = argparse.Namespace(path=vm_note, heading="Release Steps", json=True)
+    args = argparse.Namespace(path=vm_note, heading="Release Steps", json=True, vault=None)
 
     # when
     code = cli._cmd_get(indexed, config, args)
@@ -114,20 +116,20 @@ def test_anchorhold_get_note_missing_file(indexed, vault: Path, vm_note: str):
     got = mcp_server.anchorhold_get_note(vm_note)
 
     # then
-    assert got == f"note not found (or ambiguous suffix): {vm_note}"
+    assert got == f"reading note: note not found: {vm_note}"
 
 
 def test_cmd_get_missing_file(indexed, vault: Path, vm_note: str, config, capsys):
     # given
     (vault / vm_note).unlink()
-    args = argparse.Namespace(path=vm_note, heading=None, json=False)
+    args = argparse.Namespace(path=vm_note, heading=None, json=False, vault=None)
 
     # when
     code = cli._cmd_get(indexed, config, args)
 
     # then
     assert code == 1
-    assert capsys.readouterr().err == f"note not found (or ambiguous suffix): {vm_note}\n"
+    assert capsys.readouterr().err == f"reading note: note not found: {vm_note}\n"
 
 
 def test_anchorhold_get_note_unconfigured_vault(indexed, config, vault: Path):
@@ -186,3 +188,142 @@ def test_anchorhold_recall_reset():
     # then
     assert [c.type for c in got] == ["text"]
     assert json.loads(got[0].text) == {}
+
+
+@pytest.fixture
+def two_vaults(conn, shared_config, embedder, monkeypatch):
+    indexer.run(conn, shared_config, embedder=embedder)
+    monkeypatch.setattr(mcp_server, "_conn", conn)
+    monkeypatch.setattr(mcp_server, "_cfg", shared_config)
+    return conn
+
+
+@pytest.mark.parametrize(
+    "path, vault, want",
+    [
+        pytest.param(
+            "ideas.md",
+            None,
+            "reading note: several notes match, pass vault:\npersonal: ideas.md\nshared: ideas.md",
+            id="ambiguous",
+        ),
+        pytest.param("ideas.md", "shared", "# Ideas  (shared:ideas.md)\n# Ideas\n\npaint the fence blue\n", id="named"),
+        pytest.param("ideas.md", "work", "reading note: no vault named: work", id="unknown"),
+        pytest.param("plans.md", "personal", "reading note: note not found: plans.md", id="other-vault"),
+    ],
+)
+def test_anchorhold_get_note_vault(two_vaults, path: str, vault: str | None, want: str):
+    # given
+    note = path
+
+    # when
+    got = mcp_server.anchorhold_get_note(note, vault=vault)
+
+    # then
+    assert got == want
+
+
+@pytest.mark.parametrize("vault, written", [(None, "personal"), ("shared", "shared")])
+def test_anchorhold_write_note_vault(two_vaults, shared_config, embedder, monkeypatch, vault: str | None, written: str):
+    # given
+    monkeypatch.setattr(mcp_server, "_embedder", embedder)
+
+    # when
+    got = json.loads(mcp_server.anchorhold_write_note("todo", "# Todo\n", vault=vault))
+
+    # then
+    assert (got["vault"], got["written"]) == (written, "todo.md")
+    assert (shared_config.vault(written).path / "todo.md").is_file()
+
+
+@pytest.mark.parametrize("vault, want", [(None, {"personal", "shared"}), ("shared", {"shared"})])
+def test_anchorhold_search_vault(two_vaults, vault: str | None, want: set[str]):
+    # given
+    query = "ideas"
+
+    # when
+    got = json.loads(mcp_server.anchorhold_search(query, mode="keyword", vault=vault))
+
+    # then
+    assert {r["vault"] for r in got} == want
+
+
+def test_anchorhold_search_unknown_vault(two_vaults):
+    # given
+    vault = "work"
+
+    # when
+    got = mcp_server.anchorhold_search("ideas", vault=vault)
+
+    # then
+    assert got == "searching: no vault named: work"
+
+
+def test_tools_report_config_error(tmp_path: Path, vault: Path, monkeypatch: pytest.MonkeyPatch):
+    # given
+    config_file = tmp_path / "config.toml"
+    config_file.write_text("[[vaults]\nname = ", encoding="utf-8")
+    monkeypatch.setattr(config_mod, "CONFIG_PATH", config_file)
+    monkeypatch.delenv("ANCHORHOLD_VAULT", raising=False)
+    monkeypatch.delenv("ANCHORHOLD_DB", raising=False)
+    monkeypatch.setattr(mcp_server, "_cfg", None)
+    monkeypatch.setattr(mcp_server, "_conn", None)
+    calls = [
+        lambda: mcp_server.anchorhold_search("ideas", mode="keyword"),
+        lambda: mcp_server.anchorhold_get_note("ideas.md"),
+        lambda: mcp_server.anchorhold_write_note("todo", "x"),
+        mcp_server.anchorhold_status,
+    ]
+
+    # when
+    broken = [call() for call in calls]
+    config_file.write_text(
+        f'db = "{(tmp_path / "index.db").as_posix()}"\n[[vaults]]\nname = "personal"\npath = "{vault.as_posix()}"\n',
+        encoding="utf-8",
+    )
+    fixed = mcp_server.anchorhold_status()
+    mcp_server._conn.close()
+
+    # then
+    assert all(reply.startswith("reading config:") for reply in broken), broken
+    assert json.loads(fixed)["vault"] == str(vault)
+
+
+def test_anchorhold_write_note_unknown_vault(two_vaults, shared_config):
+    # given
+    vault = "work"
+
+    # when
+    got = mcp_server.anchorhold_write_note("todo", "x", vault=vault)
+
+    # then
+    assert got == "rejected: writing note: no vault named: work"
+    assert not any(v.path.joinpath("todo.md").exists() for v in shared_config.vaults)
+
+
+def test_tools_report_rebuild_error(config, monkeypatch: pytest.MonkeyPatch):
+    # given
+    def refuse(path):
+        raise db_mod.RebuildError("rebuilding index: sqlite-vec did not load")
+
+    connect = db_mod.connect
+    monkeypatch.setattr(mcp_server, "_cfg", None)
+    monkeypatch.setattr(mcp_server, "_conn", None)
+    monkeypatch.setattr(config_mod, "load", lambda: config)
+    monkeypatch.setattr(db_mod, "connect", refuse)
+    calls = [
+        lambda: mcp_server.anchorhold_search("ideas", mode="keyword"),
+        lambda: mcp_server.anchorhold_get_note("ideas.md"),
+        lambda: mcp_server.anchorhold_write_note("todo", "x"),
+        mcp_server.anchorhold_status,
+    ]
+
+    # when
+    refused = [call() for call in calls]
+    monkeypatch.setattr(db_mod, "connect", connect)
+    fixed = mcp_server.anchorhold_status()
+    mcp_server._conn.close()
+
+    # then
+    assert refused == ["rebuilding index: sqlite-vec did not load"] * 4
+    assert json.loads(fixed)["vault"] == str(config.vaults[0].path)

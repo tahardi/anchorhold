@@ -47,7 +47,7 @@ def test_read_note(tmp_path: Path, heading: str | None, want: str | None):
     (tmp_path / "n.md").write_text(NESTED, encoding="utf-8")
 
     # when
-    got = read_note(tmp_path, "n.md", heading)
+    got = read_note(tmp_path / "n.md", heading)
 
     # then
     assert got == want
@@ -59,8 +59,8 @@ def test_read_note_large_section_has_no_overlap(vault: Path):
     section = raw[raw.index("## One Giant Section") :].rstrip("\n")
 
     # when
-    whole = read_note(vault, "huge-note.md")
-    part = read_note(vault, "huge-note.md", "giant")
+    whole = read_note(vault / "huge-note.md")
+    part = read_note(vault / "huge-note.md", "giant")
 
     # then
     assert whole == raw
@@ -82,8 +82,8 @@ def test_read_note_keeps_the_leading_section(tmp_path: Path, vm_marker: str, lea
     (tmp_path / "n.md").write_text(f"---\nsource: xena-vm\n---\n{body}", encoding="utf-8")
 
     # when
-    got = read_note(tmp_path, "n.md", "Release Steps")
-    missing = read_note(tmp_path, "n.md", "nope")
+    got = read_note(tmp_path / "n.md", "Release Steps")
+    missing = read_note(tmp_path / "n.md", "nope")
 
     # then
     assert got == want

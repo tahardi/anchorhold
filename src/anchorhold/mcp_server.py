@@ -17,7 +17,7 @@ from . import recall_log
 from .embedder import Embedder
 from .note_parts import leading_line, section_list, split_parts
 from .reader import ReadError, locate, read_note
-from .recall import Recall
+from .recall import Found, Recall
 
 mcp = FastMCP("anchorhold")
 _cfg = None
@@ -178,29 +178,60 @@ def anchorhold_status() -> str:
 @mcp.tool(structured_output=False)
 def anchorhold_recall(prompt: str, session_id: str = "") -> str:
     """Called by the anchorhold plugin's prompt hook, not by Claude. Do not call this tool."""
-    global _recall
-    try:
-        cfg, conn = _open()
-        if not cfg.recall_enabled or not _embedder.ready_within(READY_SECONDS):
-            return "{}"
-        if _recall is None:
-            _recall = Recall(cfg, _embedder)
-        found = _recall.find(conn, prompt, session_id)
-    except OPEN_ERRORS as e:
-        print(f"recalling notes: {e}", file=sys.stderr)
+    got = _find(prompt, session_id)
+    if got is None:
         return "{}"
-    except Exception as e:
-        print(f"recalling notes: {type(e).__name__}", file=sys.stderr)
-        return "{}"
-    if found is None:
-        return "{}"
-    recall_log.write(session_id, found.hits)
+    cfg, found = got
     reply: dict = {
         "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": found.context},
     }
     if cfg.recall_notice:
         reply["systemMessage"] = found.notice
     return json.dumps(reply)
+
+
+@mcp.tool(structured_output=False)
+def anchorhold_recall_agent(tool_input: dict, session_id: str = "") -> str:
+    """Called by the anchorhold plugin's agent hook, not by Claude. Do not call this tool."""
+    prompt = tool_input.get("prompt")
+    if not isinstance(prompt, str) or not prompt:
+        return "{}"
+    got = _find(prompt, session_id, agent=str(tool_input.get("subagent_type") or ""))
+    if got is None:
+        return "{}"
+    cfg, found = got
+    reply: dict = {
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "updatedInput": {**tool_input, "prompt": prompt + "\n\n" + found.context},
+        },
+    }
+    if cfg.recall_notice:
+        reply["systemMessage"] = found.notice
+    return json.dumps(reply)
+
+
+def _find(prompt: str, session_id: str, agent: str | None = None) -> tuple[config_mod.Config, Found] | None:
+    global _recall
+    try:
+        cfg, conn = _open()
+        if not cfg.recall_enabled or (agent is not None and not cfg.recall_agents):
+            return None
+        if not _embedder.ready_within(READY_SECONDS):
+            return None
+        if _recall is None:
+            _recall = Recall(cfg, _embedder)
+        found = _recall.find(conn, prompt, session_id, agent=agent)
+    except OPEN_ERRORS as e:
+        print(f"recalling notes: {e}", file=sys.stderr)
+        return None
+    except Exception as e:
+        print(f"recalling notes: {type(e).__name__}", file=sys.stderr)
+        return None
+    if found is None:
+        return None
+    recall_log.write(session_id, found.hits, agent=agent)
+    return cfg, found
 
 
 @mcp.tool(structured_output=False)

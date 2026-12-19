@@ -49,12 +49,12 @@ class Recall:
         self._embedder = embedder
         self._seen: dict[str, set[tuple[str, str, str]]] = {}
 
-    def find(self, conn: Connection, prompt: str, session_id: str) -> Found | None:
+    def find(self, conn: Connection, prompt: str, session_id: str, agent: str | None = None) -> Found | None:
         vaults = [v.name for v in self._config.vaults if v.recall]
         query = recall_query(prompt)
         if not self._config.recall_enabled or not vaults or query is None:
             return None
-        seen = self._seen.setdefault(session_id, set())
+        seen = set() if agent is not None else self._seen.setdefault(session_id, set())
         hits: list[Hit] = []
         for row in db.vec_search(conn, self._embedder.embed_one(query), CANDIDATES, vaults):
             hit = Hit(
@@ -73,9 +73,10 @@ class Recall:
             return None
         seen.update(hit.section for hit in hits)
         several = len(vaults) > 1
+        added = "anchorhold: added " if agent is None else f"anchorhold: added to agent ({agent or 'general-purpose'}) "
         return Found(
             context=_context(hits),
-            notice="anchorhold: added " + ", ".join(hit.label(several) for hit in hits),
+            notice=added + ", ".join(hit.label(several) for hit in hits),
             hits=hits,
         )
 

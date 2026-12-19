@@ -15,7 +15,13 @@ KEEP_DAYS = 30
 LOG_NAME = re.compile(r"recall-(\d{4}-\d{2}-\d{2})\.jsonl")
 
 
-def write(session_id: str, hits: Iterable[Hit], folder: Path | None = None, now: datetime | None = None) -> None:
+def write(
+    session_id: str,
+    hits: Iterable[Hit],
+    agent: str | None = None,
+    folder: Path | None = None,
+    now: datetime | None = None,
+) -> None:
     folder = folder or LOG_DIR
     now = now or datetime.now().astimezone()
     time = now.isoformat(timespec="seconds")
@@ -30,6 +36,7 @@ def write(session_id: str, hits: Iterable[Hit], folder: Path | None = None, now:
                     "path": hit.path,
                     "heading": hit.heading,
                     "similarity": round(hit.similarity, 4),
+                    "agent": agent,
                 }
                 f.write(json.dumps(line) + "\n")
     except OSError as e:

@@ -182,6 +182,13 @@ def _recall(prompt: str, session_id: str = "session-1") -> dict:
     return json.loads(got[0].text)
 
 
+def _recall_agent(tool_input: dict, session_id: str = "session-1") -> dict:
+    args = {"tool_input": tool_input, "session_id": session_id}
+    got = asyncio.run(mcp_server.mcp.call_tool("anchorhold_recall_agent", args))
+    assert [c.type for c in got] == ["text"]
+    return json.loads(got[0].text)
+
+
 def _no_match(monkeypatch, config, embedder):
     return "feed the hungry cat tonight"
 
@@ -212,6 +219,15 @@ def _search_raises(monkeypatch, config, embedder):
 
     monkeypatch.setattr(db_mod, "vec_search", broken)
     return PROMPT
+
+
+def _agents_disabled(monkeypatch, config, embedder):
+    config.recall_agents = False
+    return PROMPT
+
+
+def _no_prompt(monkeypatch, config, embedder):
+    return None
 
 
 @pytest.mark.parametrize(
@@ -257,6 +273,67 @@ def test_anchorhold_recall_match(recall_server, notice: bool):
         ("session-1", "tomatoes.md", "Tomatoes")
     ]
     assert "tomato plants" not in logs[0].read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "setup, want_err",
+    [
+        pytest.param(_no_match, "", id="no-match"),
+        pytest.param(_disabled, "", id="recall-disabled"),
+        pytest.param(_agents_disabled, "", id="agents-disabled"),
+        pytest.param(_not_ready, "", id="model-not-ready"),
+        pytest.param(_no_prompt, "", id="no-prompt"),
+        pytest.param(_config_error, "recalling notes: reading config: config.toml: line 2\n", id="config-error"),
+        pytest.param(_search_raises, "recalling notes: RuntimeError\n", id="search-raises"),
+    ],
+)
+def test_anchorhold_recall_agent(recall_server, embedder, monkeypatch, capsys, setup, want_err: str):
+    # given
+    prompt = setup(monkeypatch, recall_server, embedder)
+    tool_input = {"description": "Tomato care", "subagent_type": "Explore"}
+    if prompt is not None:
+        tool_input["prompt"] = prompt
+
+    # when
+    got = _recall_agent(tool_input)
+
+    # then
+    assert got == {}
+    assert capsys.readouterr().err == want_err
+    assert not recall_log.LOG_DIR.exists()
+
+
+@pytest.mark.parametrize("notice", [True, False])
+def test_anchorhold_recall_agent_match(recall_server, notice: bool):
+    # given
+    recall_server.recall_notice = notice
+    tool_input = {
+        "prompt": PROMPT,
+        "description": "Tomato care",
+        "subagent_type": "Explore",
+        "run_in_background": True,
+        "model": "haiku",
+    }
+
+    # when
+    got = _recall_agent(tool_input)
+
+    # then
+    reply = got["hookSpecificOutput"]
+    updated = reply["updatedInput"]
+    assert reply["hookEventName"] == "PreToolUse"
+    assert "permissionDecision" not in reply
+    assert {k: v for k, v in updated.items() if k != "prompt"} == {k: v for k, v in tool_input.items() if k != "prompt"}
+    assert updated["prompt"].startswith(PROMPT + "\n\n")
+    assert "[personal:tomatoes.md > Tomatoes]" in updated["prompt"]
+    assert got.get("systemMessage") == (
+        "anchorhold: added to agent (Explore) tomatoes.md > Tomatoes" if notice else None
+    )
+    logs = list(recall_log.LOG_DIR.glob("recall-*.jsonl"))
+    lines = [json.loads(line) for line in logs[0].read_text(encoding="utf-8").splitlines()]
+    assert [(line["session_id"], line["path"], line["agent"]) for line in lines] == [
+        ("session-1", "tomatoes.md", "Explore")
+    ]
 
 
 def _reset(session_id: str = "session-1") -> dict:

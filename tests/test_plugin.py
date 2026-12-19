@@ -34,3 +34,8 @@ def test_plugin_files():
         assert entry["server"] == "plugin:anchorhold:anchorhold"
         schema = registered[entry["tool"]]
         assert set(schema.get("required", [])) <= set(entry["input"]) <= set(schema["properties"])
+    agent_groups = hooks["hooks"]["PreToolUse"]
+    assert [group["matcher"] for group in agent_groups] == ["Agent"]
+    assert [entry["input"] for entry in agent_groups[0]["hooks"]] == [
+        {"tool_input": "${tool_input}", "session_id": "${session_id}"}
+    ]

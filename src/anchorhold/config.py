@@ -34,6 +34,7 @@ class Config:
     recall_enabled: bool = True
     min_similarity: float = DEFAULT_MIN_SIMILARITY
     recall_notice: bool = True
+    recall_agents: bool = True
 
     def vault(self, name: str) -> VaultConfig | None:
         return next((v for v in self.vaults if v.name == name), None)
@@ -94,6 +95,7 @@ def _config(data: dict) -> Config:
         recall_enabled=_flag(recall, "enabled", True, "[recall]"),
         min_similarity=float(min_similarity),
         recall_notice=_flag(recall, "notice", True, "[recall]"),
+        recall_agents=_flag(recall, "agents", True, "[recall]"),
     )
 
 

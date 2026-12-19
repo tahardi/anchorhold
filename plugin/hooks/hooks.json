@@ -13,6 +13,20 @@
         ]
       }
     ],
+    "PreToolUse": [
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:anchorhold:anchorhold",
+            "tool": "anchorhold_recall_agent",
+            "input": {"tool_input": "${tool_input}", "session_id": "${session_id}"},
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "SessionStart": [
       {
         "matcher": "clear|compact",

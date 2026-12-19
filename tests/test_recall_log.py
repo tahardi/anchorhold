@@ -16,12 +16,19 @@ HITS = [
 ]
 
 
-def test_write(tmp_path: Path):
+@pytest.mark.parametrize(
+    "kwargs, want_agent",
+    [
+        pytest.param({}, None, id="typed-prompt"),
+        pytest.param({"agent": "Explore"}, "Explore", id="agent"),
+    ],
+)
+def test_write(tmp_path: Path, kwargs: dict, want_agent: str | None):
     # given
     now = datetime(2026, 12, 19, 9, 30).astimezone()
 
     # when
-    recall_log.write("session-1", HITS, folder=tmp_path, now=now)
+    recall_log.write("session-1", HITS, folder=tmp_path, now=now, **kwargs)
 
     # then
     text = (tmp_path / "recall-2026-12-19.jsonl").read_text(encoding="utf-8")
@@ -34,6 +41,7 @@ def test_write(tmp_path: Path):
             "path": "kitchen/soup.md",
             "heading": "Soup > Spices",
             "similarity": 0.6123,
+            "agent": want_agent,
         },
         {
             "time": now.isoformat(timespec="seconds"),
@@ -42,6 +50,7 @@ def test_write(tmp_path: Path):
             "path": "garden.md",
             "heading": "",
             "similarity": 0.5,
+            "agent": want_agent,
         },
     ]
     assert NOTE_TEXT not in text

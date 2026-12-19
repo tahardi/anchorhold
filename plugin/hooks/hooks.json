@@ -1,0 +1,31 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:anchorhold:anchorhold",
+            "tool": "anchorhold_recall",
+            "input": {"prompt": "${prompt}", "session_id": "${session_id}"},
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "clear|compact",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:anchorhold:anchorhold",
+            "tool": "anchorhold_recall_reset",
+            "input": {"session_id": "${session_id}"},
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

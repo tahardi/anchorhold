@@ -126,3 +126,27 @@ def test_cmd_get_missing_file(indexed, vault: Path, vm_note: str, config, capsys
     # then
     assert code == 1
     assert capsys.readouterr().err == f"note not found (or ambiguous suffix): {vm_note}\n"
+
+
+def test_anchorhold_recall_reply():
+    # given
+    prompt = 'say "hi"\nthen stop'
+
+    # when
+    got = json.loads(mcp_server.anchorhold_recall(prompt, "session-1"))
+
+    # then
+    assert got["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit"
+    assert mcp_server.RECALL_TEST_PHRASE in got["hookSpecificOutput"]["additionalContext"]
+    assert json.dumps(prompt) in got["hookSpecificOutput"]["additionalContext"]
+
+
+def test_anchorhold_recall_reset():
+    # given
+    session_id = "session-1"
+
+    # when
+    got = mcp_server.anchorhold_recall_reset(session_id)
+
+    # then
+    assert json.loads(got) == {}

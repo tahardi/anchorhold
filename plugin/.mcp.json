@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "anchorhold": {
+      "command": "anchorhold-mcp"
+    }
+  }
+}

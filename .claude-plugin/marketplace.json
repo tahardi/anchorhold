@@ -1,0 +1,14 @@
+{
+  "name": "anchorhold",
+  "description": "The anchorhold plugin for Claude Code",
+  "owner": {
+    "name": "anchorhold"
+  },
+  "plugins": [
+    {
+      "name": "anchorhold",
+      "source": "./plugin",
+      "description": "Search and automatically recall notes from anchorhold vaults"
+    }
+  ]
+}

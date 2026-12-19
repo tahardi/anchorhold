@@ -1,19 +1,20 @@
 import pytest
 
 from anchorhold import indexer, writer
+from anchorhold.vault_config import VaultConfig
 
 
-def test_create_note(config):
+def test_create_note(config, vault):
     res = writer.write_note(config, "inbox/idea.md", "# Idea\n\nBody.\n")
     assert res.created
     assert res.path == "inbox/idea.md"
-    assert (config.vault / "inbox/idea.md").read_text() == "# Idea\n\nBody.\n"
+    assert (vault / "inbox/idea.md").read_text() == "# Idea\n\nBody.\n"
 
 
-def test_md_suffix_added(config):
+def test_md_suffix_added(config, vault):
     res = writer.write_note(config, "quick-note", "hi")
     assert res.path == "quick-note.md"
-    assert (config.vault / "quick-note.md").is_file()
+    assert (vault / "quick-note.md").is_file()
 
 
 def test_create_conflict(config):
@@ -21,24 +22,24 @@ def test_create_conflict(config):
         writer.write_note(config, "recipes.md", "x")
 
 
-def test_overwrite(config):
+def test_overwrite(config, vault):
     res = writer.write_note(config, "recipes.md", "# New\n", mode="overwrite")
     assert not res.created
-    assert (config.vault / "recipes.md").read_text() == "# New\n"
+    assert (vault / "recipes.md").read_text() == "# New\n"
 
 
-def test_append(config):
-    orig = (config.vault / "recipes.md").read_text()
+def test_append(config, vault):
+    orig = (vault / "recipes.md").read_text()
     writer.write_note(config, "recipes.md", "## Tea\n\nSteep 3 minutes.\n", mode="append")
-    text = (config.vault / "recipes.md").read_text()
+    text = (vault / "recipes.md").read_text()
     assert text.startswith(orig)
     assert text.endswith("## Tea\n\nSteep 3 minutes.\n")
 
 
-def test_append_adds_separating_newline(config):
-    (config.vault / "stub.md").write_text("no trailing newline")
+def test_append_adds_separating_newline(config, vault):
+    (vault / "stub.md").write_text("no trailing newline")
     writer.write_note(config, "stub.md", "more", mode="append")
-    assert (config.vault / "stub.md").read_text() == "no trailing newline\nmore"
+    assert (vault / "stub.md").read_text() == "no trailing newline\nmore"
 
 
 def test_append_creates_missing(config):
@@ -56,11 +57,11 @@ def test_absolute_path_rejected(config, tmp_path):
         writer.write_note(config, str(tmp_path / "outside.md"), "x")
 
 
-def test_parent_traversal_rejected(config):
+def test_parent_traversal_rejected(config, vault):
     for bad in ("../outside.md", "a/../../outside.md", ".."):
         with pytest.raises(writer.WriteError):
             writer.write_note(config, bad, "x")
-    assert not (config.vault.parent / "outside.md").exists()
+    assert not (vault.parent / "outside.md").exists()
 
 
 def test_hidden_rejected(config):
@@ -80,11 +81,11 @@ def test_non_md_rejected(config):
         writer.write_note(config, "script.sh", "x")
 
 
-def test_symlink_escape_rejected(config, tmp_path):
+def test_symlink_escape_rejected(config, tmp_path, vault):
     outside = tmp_path / "outside"
     outside.mkdir()
     try:
-        (config.vault / "link").symlink_to(outside)
+        (vault / "link").symlink_to(outside)
     except OSError:
         pytest.skip("creating symlinks needs Developer Mode or admin on Windows")
     with pytest.raises(writer.WriteError, match="symlink"):
@@ -92,8 +93,8 @@ def test_symlink_escape_rejected(config, tmp_path):
     assert not (outside / "note.md").exists()
 
 
-def test_directory_target_rejected(config):
-    (config.vault / "weird.md").mkdir()
+def test_directory_target_rejected(config, vault):
+    (vault / "weird.md").mkdir()
     with pytest.raises(writer.WriteError, match="not a note"):
         writer.write_note(config, "weird.md", "x")
 
@@ -104,8 +105,8 @@ def test_empty_path_rejected(config):
             writer.write_note(config, bad, "x")
 
 
-def test_missing_vault_rejected(config):
-    config.vault = config.vault / "does-not-exist"
+def test_missing_vault_rejected(config, vault):
+    config.vaults = [VaultConfig("personal", vault / "does-not-exist")]
     with pytest.raises(writer.WriteError, match="vault not found"):
         writer.write_note(config, "x.md", "x")
 
@@ -119,7 +120,7 @@ def test_written_note_is_indexed(conn, config, embedder):
     assert "inbox/kv-cache.md" in paths
 
 
-def test_write_note_keeps_lf(config):
+def test_write_note_keeps_lf(config, vault):
     # given
     writer.write_note(config, "lf.md", "a\nb\n")
 
@@ -127,7 +128,7 @@ def test_write_note_keeps_lf(config):
     writer.write_note(config, "lf.md", "c\n", mode="append")
 
     # then
-    assert (config.vault / "lf.md").read_bytes() == b"a\nb\nc\n"
+    assert (vault / "lf.md").read_bytes() == b"a\nb\nc\n"
 
 
 @pytest.mark.parametrize(
@@ -138,7 +139,7 @@ def test_write_note_keeps_lf(config):
         pytest.param("create", "a\r\nb\n", b"a\r\nb\n", id="create-crlf-kept"),
     ],
 )
-def test_write_note_bytes_exact(config, mode, content, expected):
+def test_write_note_bytes_exact(config, mode, content, expected, vault):
     # given
     if mode == "overwrite":
         writer.write_note(config, "exact.md", "old\n")
@@ -147,4 +148,16 @@ def test_write_note_bytes_exact(config, mode, content, expected):
     writer.write_note(config, "exact.md", content, mode=mode)
 
     # then
-    assert (config.vault / "exact.md").read_bytes() == expected
+    assert (vault / "exact.md").read_bytes() == expected
+
+
+def test_write_note_without_private_vault(config, vault):
+    # given
+    config.vaults = [VaultConfig("team", vault, shared=True)]
+
+    # when
+    with pytest.raises(writer.WriteError) as caught:
+        writer.write_note(config, "x.md", "x")
+
+    # then
+    assert str(caught.value) == "no private vault configured"

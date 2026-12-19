@@ -35,8 +35,13 @@ Configure your vault location:
 ```bash
 mkdir -p ~/.config/anchorhold
 cp config.example.toml ~/.config/anchorhold/config.toml
-$EDITOR ~/.config/anchorhold/config.toml   # set vault = "..."
+$EDITOR ~/.config/anchorhold/config.toml   # set each [[vaults]] path
 ```
+
+List each folder as a `[[vaults]]` entry with a unique `name` (lowercase letters, digits, and
+hyphens) and a `path`. Mark a folder you share with someone with `shared = true`; notes are saved
+to the first folder that is not shared. Delete the second entry if you have only one folder. An
+older config with a single `vault = "..."` line still works, but a file cannot have both.
 
 First index (downloads the ~90MB embedding model once, from Hugging Face):
 
@@ -91,11 +96,13 @@ New-Item -ItemType Directory -Force $HOME\.config\anchorhold | Out-Null
 Copy-Item $HOME\code\anchorhold\config.example.toml $HOME\.config\anchorhold\config.toml
 ```
 
-In `config.toml`, write the vault path with forward slashes or a single-quoted string.
+In `config.toml`, write each vault path with forward slashes or a single-quoted string.
 Backslashes inside a double-quoted TOML string are escape characters.
 
 ```toml
-vault = "C:/Users/you/obsidian/MyVault"
+[[vaults]]
+name = "personal"
+path = 'C:\Users\you\obsidian\MyVault'
 ```
 
 **Keep the index fresh** (replaces cron). This registers a Task Scheduler task named

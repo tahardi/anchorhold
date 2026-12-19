@@ -58,8 +58,12 @@ def anchorhold_get_note(path: str, heading: str | None = None) -> str:
     if row is None:
         return f"note not found (or ambiguous suffix): {path}"
 
+    write_vault = _cfg.write_vault()
+    if write_vault is None:
+        return f"reading note: {config_mod.NO_PRIVATE_VAULT}"
+
     try:
-        text = read_note(_cfg.vault, row["path"], heading)
+        text = read_note(write_vault.path, row["path"], heading)
     except FileNotFoundError:
         return f"note not found (or ambiguous suffix): {path}"
 
@@ -106,7 +110,8 @@ def anchorhold_status() -> str:
     """Index freshness: note/chunk/embedding counts and last index time."""
     cfg = config_mod.load()
     info = db_mod.status(_get_conn())
-    info["vault"] = str(cfg.vault) if cfg.vault else None
+    write_vault = cfg.write_vault()
+    info["vault"] = str(write_vault.path) if write_vault else None
     return json.dumps(info, indent=2)
 
 

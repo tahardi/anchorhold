@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from anchorhold import cli, indexer, mcp_server
+from anchorhold.vault_config import VaultConfig
 
 
 @pytest.fixture
@@ -127,6 +128,17 @@ def test_cmd_get_missing_file(indexed, vault: Path, vm_note: str, config, capsys
     # then
     assert code == 1
     assert capsys.readouterr().err == f"note not found (or ambiguous suffix): {vm_note}\n"
+
+
+def test_anchorhold_get_note_without_private_vault(indexed, config, vault: Path):
+    # given
+    config.vaults = [VaultConfig("team", vault, shared=True)]
+
+    # when
+    got = mcp_server.anchorhold_get_note("plain.md")
+
+    # then
+    assert got == "reading note: no private vault configured"
 
 
 @pytest.mark.parametrize(

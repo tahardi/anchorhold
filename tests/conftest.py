@@ -9,6 +9,7 @@ import pytest
 
 from anchorhold import db as db_mod
 from anchorhold.config import Config
+from anchorhold.vault_config import VaultConfig
 
 FIXTURES = Path(__file__).parent / "fixture_vault"
 
@@ -48,7 +49,7 @@ def vault(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def config(vault: Path, tmp_path: Path) -> Config:
-    return Config(vault=vault, db=tmp_path / "index.db")
+    return Config(vaults=[VaultConfig("personal", vault)], db=tmp_path / "index.db")
 
 
 @pytest.fixture

@@ -354,6 +354,56 @@ def test_index_log_option_records_config_error(
     code = cli.main(["index", "--quiet", "--log", str(log)])
 
     # then
-    assert code == 1
-    assert "TOMLDecodeError" in log.read_text(encoding="utf-8")
+    assert code == 2
+    assert "use single quotes around Windows paths" in log.read_text(encoding="utf-8")
     assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("command", [["index"], ["search", "tea"], ["get", "recipes.md"], ["status"], ["write", "x"]])
+def test_main_reports_config_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: list[str],
+) -> None:
+    # given
+    monkeypatch.delenv("ANCHORHOLD_VAULT", raising=False)
+    monkeypatch.setenv("ANCHORHOLD_DB", str(tmp_path / "index.db"))
+    bad_config = tmp_path / "config.toml"
+    bad_config.write_text('[[vaults]]\nname = "My Notes"\npath = "notes"\n', encoding="utf-8")
+    monkeypatch.setattr(config_mod, "CONFIG_PATH", bad_config)
+
+    # when
+    code = cli.main(command)
+
+    # then
+    assert code == 2
+    assert capsys.readouterr().err.startswith(f"reading config: {bad_config}: vault name 'My Notes'")
+
+
+def test_get_without_private_vault(
+    conn,
+    config,
+    embedder,
+    vault: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # given
+    indexer.run(conn, config, embedder=embedder)
+    shared_only = vault.parent / "config.toml"
+    shared_only.write_text(
+        f'[[vaults]]\nname = "team"\npath = "{vault.as_posix()}"\nshared = true\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(config_mod, "CONFIG_PATH", shared_only)
+    monkeypatch.delenv("ANCHORHOLD_VAULT", raising=False)
+    monkeypatch.setenv("ANCHORHOLD_DB", str(config.db))
+    capsys.readouterr()
+
+    # when
+    code = cli.main(["get", "recipes.md"])
+
+    # then
+    assert code == 1
+    assert capsys.readouterr().err == "reading note: no private vault configured\n"

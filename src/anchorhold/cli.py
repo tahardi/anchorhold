@@ -66,6 +66,14 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
 
+    try:
+        return _run(args)
+    except config_mod.ConfigError as e:
+        print(e, file=sys.stderr)
+        return 2
+
+
+def _run(args: argparse.Namespace) -> int:
     if args.command == "index":
         return _cmd_index(args)
     cfg = config_mod.load()
@@ -97,6 +105,9 @@ def _cmd_index(args: argparse.Namespace) -> int:
         with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
             try:
                 return _run_index(config_mod.load(), args)
+            except config_mod.ConfigError as e:
+                print(e, file=sys.stderr)
+                return 2
             except Exception:
                 traceback.print_exc()
                 return 1
@@ -179,8 +190,13 @@ def _cmd_get(conn, cfg, args) -> int:
         print(f"note not found (or ambiguous suffix): {args.path}", file=sys.stderr)
         return 1
 
+    write_vault = cfg.write_vault()
+    if write_vault is None:
+        print(f"reading note: {config_mod.NO_PRIVATE_VAULT}", file=sys.stderr)
+        return 1
+
     try:
-        text = read_note(cfg.vault, row["path"], args.heading)
+        text = read_note(write_vault.path, row["path"], args.heading)
     except FileNotFoundError:
         print(f"note not found (or ambiguous suffix): {args.path}", file=sys.stderr)
         return 1
@@ -191,7 +207,7 @@ def _cmd_get(conn, cfg, args) -> int:
 
     if args.json:
         needle = (args.heading or "").lower()
-        raw = (cfg.vault / row["path"]).read_text(encoding="utf-8")
+        raw = (write_vault.path / row["path"]).read_text(encoding="utf-8")
         matched = [s for s in sections(raw) if not s[0] or needle in s[0].lower()]
         print(
             json.dumps(
@@ -217,8 +233,9 @@ def _cmd_get(conn, cfg, args) -> int:
 
 def _cmd_status(conn, cfg, args) -> int:
     info = db_mod.status(conn)
-    info["vault"] = str(cfg.vault) if cfg.vault else None
-    info["vault_exists"] = bool(cfg.vault and cfg.vault.is_dir())
+    write_vault = cfg.write_vault()
+    info["vault"] = str(write_vault.path) if write_vault else None
+    info["vault_exists"] = bool(write_vault and write_vault.path.is_dir())
     info["db"] = str(cfg.db)
     if args.json:
         print(json.dumps(info, indent=2))

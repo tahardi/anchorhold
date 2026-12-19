@@ -3,6 +3,7 @@ import time
 
 from anchorhold import db as db_mod
 from anchorhold import indexer
+from anchorhold.vault_config import VaultConfig
 
 
 def test_initial_index(conn, config, embedder):
@@ -25,9 +26,9 @@ def test_reindex_noop(conn, config, embedder):
     assert not stats.changed
 
 
-def test_modify_note(conn, config, embedder):
+def test_modify_note(conn, config, embedder, vault):
     indexer.run(conn, config, embedder=embedder)
-    note = config.vault / "recipes.md"
+    note = vault / "recipes.md"
     note.write_text(note.read_text() + "\n## Tea\n\nSteep 3 minutes.\n")
     os.utime(note, (time.time() + 1, time.time() + 1))
     stats = indexer.run(conn, config, embedder=embedder)
@@ -36,17 +37,17 @@ def test_modify_note(conn, config, embedder):
     assert any("Tea" in r["heading_path"] for r in rows)
 
 
-def test_touch_without_content_change(conn, config, embedder):
+def test_touch_without_content_change(conn, config, embedder, vault):
     indexer.run(conn, config, embedder=embedder)
-    note = config.vault / "recipes.md"
+    note = vault / "recipes.md"
     os.utime(note, (time.time() + 5, time.time() + 5))
     stats = indexer.run(conn, config, embedder=embedder)
     assert stats.updated == 0 and stats.unchanged == 7
 
 
-def test_delete_note_prunes(conn, config, embedder):
+def test_delete_note_prunes(conn, config, embedder, vault):
     indexer.run(conn, config, embedder=embedder)
-    (config.vault / "recipes.md").unlink()
+    (vault / "recipes.md").unlink()
     stats = indexer.run(conn, config, embedder=embedder)
     assert stats.deleted == 1
     assert conn.execute("SELECT COUNT(*) c FROM notes WHERE path='recipes.md'").fetchone()["c"] == 0
@@ -59,17 +60,17 @@ def test_delete_note_prunes(conn, config, embedder):
         assert vec_orphans == 0
 
 
-def test_rename_note(conn, config, embedder):
+def test_rename_note(conn, config, embedder, vault):
     indexer.run(conn, config, embedder=embedder)
-    (config.vault / "recipes.md").rename(config.vault / "cooking.md")
+    (vault / "recipes.md").rename(vault / "cooking.md")
     stats = indexer.run(conn, config, embedder=embedder)
     assert stats.added == 1 and stats.deleted == 1
     paths = {r["path"] for r in conn.execute("SELECT path FROM notes")}
     assert "cooking.md" in paths and "recipes.md" not in paths
 
 
-def test_missing_vault_noop(conn, config, embedder):
-    config.vault = config.vault / "does-not-exist"
+def test_missing_vault_noop(conn, config, embedder, vault):
+    config.vaults = [VaultConfig("personal", vault / "does-not-exist")]
     stats = indexer.run(conn, config, embedder=embedder)
     assert not stats.changed
     assert any("vault not found" in w for w in stats.warnings)
@@ -89,3 +90,15 @@ def test_embeddings_written(conn, config, embedder):
     stats = indexer.run(conn, config, embedder=embedder)
     assert stats.embedded > 0
     assert db_mod.unembedded_chunk_ids(conn) == []
+
+
+def test_run_without_private_vault(conn, config, embedder, vault):
+    # given
+    config.vaults = [VaultConfig("team", vault, shared=True)]
+
+    # when
+    stats = indexer.run(conn, config, embedder=embedder)
+
+    # then
+    assert not stats.changed
+    assert stats.warnings == ["no private vault configured; nothing to index"]

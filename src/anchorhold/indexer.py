@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from sqlite3 import Connection
 
 from . import chunker, db, vault
-from .config import Config
+from .config import NO_PRIVATE_VAULT, Config
 from .embedder import Embedder
 
 
@@ -41,8 +41,13 @@ def run(
     embedder: Embedder | None = None,
 ) -> IndexStats:
     stats = IndexStats()
-    if config.vault is None or not config.vault.is_dir():
-        stats.warnings.append(f"vault not found: {config.vault} — nothing to index")
+    write_vault = config.write_vault()
+    if write_vault is None:
+        stats.warnings.append(f"{NO_PRIVATE_VAULT}; nothing to index")
+        return stats
+    root = write_vault.path
+    if not root.is_dir():
+        stats.warnings.append(f"vault not found: {root} — nothing to index")
         return stats
 
     embedder = embedder or Embedder()
@@ -58,7 +63,7 @@ def run(
         conn.commit()
 
     existing = db.existing_notes(conn)
-    on_disk = vault.scan(config.vault, config.exclude)
+    on_disk = vault.scan(root, config.exclude)
     seen: set[str] = set()
     pending_embed: list[tuple[int, str]] = []  # (chunk_id, embedding input)
 

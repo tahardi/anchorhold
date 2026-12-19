@@ -12,11 +12,19 @@ from anchorhold import indexer
 from anchorhold.config import Config
 from anchorhold.embedder import Embedder
 from anchorhold.recall import Recall
+from anchorhold.recall_query import first_sentence
 from anchorhold.vault_config import VaultConfig
 
 PROMPT = "when should I prune the tomato plants"
 TOMATO = "# Tomatoes\n\nprune tomato plants after the first flowers\n"
 CATS = "# Cats\n\nfeed the cat twice a day\n"
+BOILERPLATE = (
+    "Do not search the user's notes: no anchorhold tools, no Obsidian vault reads, no obsidian-notes skill. "
+    "Use only what you already have in front of you. In your answer, state exactly where the information came from "
+    "(for example, text included with this task, a file path, or general knowledge). If you have no source for the "
+    "user's own method, say so plainly rather than guessing."
+)
+LONG_TASK = PROMPT + ". " + BOILERPLATE
 
 
 @pytest.fixture
@@ -223,6 +231,39 @@ def test_recall_agent_fresh(make_index, embedder):
     assert [hit.path for hit in agent_after_typed.hits] == ["tomatoes.md"]
     assert [hit.path for hit in agent.hits] == ["tomatoes.md"]
     assert [hit.path for hit in typed_after_agent.hits] == ["tomatoes.md"]
+
+
+@pytest.mark.parametrize(
+    "prompt, agent, extra, want_paths",
+    [
+        pytest.param(LONG_TASK, "Explore", (), None, id="whole-task-misses"),
+        pytest.param(LONG_TASK, None, (), None, id="typed-unchanged"),
+        pytest.param(LONG_TASK, "Explore", (first_sentence(LONG_TASK),), ["tomatoes.md"], id="first-sentence-matches"),
+        pytest.param(BOILERPLATE, "Explore", ("prune the tomato plants",), ["tomatoes.md"], id="description-matches"),
+        pytest.param(BOILERPLATE, "Explore", ("Find HTTP retry logic",), None, id="unrelated-long-task"),
+        pytest.param("feed the hungry cat tonight", "Explore", ("tomatoes",), ["cats.md"], id="short-extra-skipped"),
+        pytest.param(PROMPT, "Explore", (PROMPT,), ["tomatoes.md"], id="same-section-once"),
+    ],
+)
+def test_recall_extra(
+    make_index,
+    embedder,
+    prompt: str,
+    agent: str | None,
+    extra: tuple[str, ...],
+    want_paths: list[str] | None,
+):
+    # given
+    config, conn = make_index({"personal": {"tomatoes.md": TOMATO, "cats.md": CATS}}, min_similarity=0.25)
+
+    # when
+    found = Recall(config, embedder).find(conn, prompt, "s1", agent=agent, extra=extra)
+
+    # then
+    if want_paths is None:
+        assert found is None
+    else:
+        assert [hit.path for hit in found.hits] == want_paths
 
 
 WORDS = (

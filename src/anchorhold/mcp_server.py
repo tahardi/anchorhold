@@ -18,6 +18,7 @@ from .embedder import Embedder
 from .note_parts import leading_line, section_list, split_parts
 from .reader import ReadError, locate, read_note
 from .recall import Found, Recall
+from .recall_query import first_sentence
 
 INSTRUCTIONS = """\
 Anchorhold searches, reads, and saves the user's Obsidian notes through a local index of one or more vaults.
@@ -230,7 +231,14 @@ def anchorhold_recall_agent(tool_input: dict, session_id: str = "") -> str:
     prompt = tool_input.get("prompt")
     if not isinstance(prompt, str) or not prompt:
         return "{}"
-    got = _find(prompt, session_id, agent=str(tool_input.get("subagent_type") or "general-purpose"))
+    description = tool_input.get("description")
+    extra = (description,) if isinstance(description, str) and description else ()
+    got = _find(
+        prompt,
+        session_id,
+        agent=str(tool_input.get("subagent_type") or "general-purpose"),
+        extra=(*extra, first_sentence(prompt)),
+    )
     if got is None:
         return "{}"
     cfg, found = got
@@ -245,7 +253,12 @@ def anchorhold_recall_agent(tool_input: dict, session_id: str = "") -> str:
     return json.dumps(reply)
 
 
-def _find(prompt: str, session_id: str, agent: str | None = None) -> tuple[config_mod.Config, Found] | None:
+def _find(
+    prompt: str,
+    session_id: str,
+    agent: str | None = None,
+    extra: tuple[str, ...] = (),
+) -> tuple[config_mod.Config, Found] | None:
     global _recall
     try:
         cfg, conn = _open()
@@ -255,7 +268,7 @@ def _find(prompt: str, session_id: str, agent: str | None = None) -> tuple[confi
             return None
         if _recall is None:
             _recall = Recall(cfg, _embedder)
-        found = _recall.find(conn, prompt, session_id, agent=agent)
+        found = _recall.find(conn, prompt, session_id, agent=agent, extra=extra)
     except OPEN_ERRORS as e:
         print(f"recalling notes: {e}", file=sys.stderr)
         return None

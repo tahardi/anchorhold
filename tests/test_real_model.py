@@ -71,3 +71,53 @@ def test_semantic_search_finds_end_of_long_section(tmp_path):
     conn.close()
     assert results[0].path == "garden.md"
     assert "sourdough" in results[0].snippet.lower()
+
+
+HAND_TEST_TASK = (
+    "Find out how the user prunes their tomato plants. Do not search the user's notes: no anchorhold tools, "
+    "no Obsidian vault reads, no obsidian-notes skill. Use only what you already have in front of you. In your "
+    "answer, state exactly where the information came from (for example, text included with this task, a file "
+    "path, or general knowledge). If you have no source for the user's own method, say so plainly rather than "
+    "guessing."
+)
+UNRELATED_TASK = (
+    "Explore the repository and find where the HTTP retry logic lives. Do not change any files. "
+    "Report file paths and line numbers."
+)
+
+
+@pytest.mark.slow
+def test_agent_recall_long_task(tmp_path):
+    from anchorhold import db as db_mod
+    from anchorhold import indexer
+    from anchorhold.config import Config
+    from anchorhold.recall import Recall
+    from anchorhold.recall_query import first_sentence
+    from anchorhold.vault_config import VaultConfig
+
+    # given
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    (vault / "tomatoes.md").write_text(
+        "# Tomato Pruning\n\nI prune my tomatoes by pinching off the suckers once the first flowers appear. "
+        "I snap them off by hand while they are small, and I keep two main stems on each plant.\n",
+        encoding="utf-8",
+    )
+    config = Config(vaults=[VaultConfig("personal", vault)], db=tmp_path / "index.db", min_similarity=0.45)
+    conn = db_mod.connect(config.db)
+    embedder = Embedder()
+    indexer.run(conn, config, embedder=embedder)
+    recall = Recall(config, embedder)
+    extra = ("Find tomato pruning method", first_sentence(HAND_TEST_TASK))
+    unrelated_extra = ("Find HTTP retry logic", first_sentence(UNRELATED_TASK))
+
+    # when
+    alone = recall.find(conn, HAND_TEST_TASK, "s1", agent="Explore")
+    with_extra = recall.find(conn, HAND_TEST_TASK, "s1", agent="Explore", extra=extra)
+    unrelated = recall.find(conn, UNRELATED_TASK, "s1", agent="Explore", extra=unrelated_extra)
+    conn.close()
+
+    # then
+    assert alone is None
+    assert [hit.path for hit in with_extra.hits] == ["tomatoes.md"]
+    assert unrelated is None

@@ -49,26 +49,37 @@ class Recall:
         self._embedder = embedder
         self._seen: dict[str, set[tuple[str, str, str]]] = {}
 
-    def find(self, conn: Connection, prompt: str, session_id: str, agent: str | None = None) -> Found | None:
+    def find(
+        self,
+        conn: Connection,
+        prompt: str,
+        session_id: str,
+        agent: str | None = None,
+        extra: tuple[str, ...] = (),
+    ) -> Found | None:
         vaults = [v.name for v in self._config.vaults if v.recall]
-        query = recall_query(prompt)
-        if not self._config.recall_enabled or not vaults or query is None:
+        queries = list(dict.fromkeys(q for q in map(recall_query, (prompt, *extra)) if q is not None))
+        if not self._config.recall_enabled or not vaults or not queries:
             return None
         seen = set() if agent is not None else self._seen.setdefault(session_id, set())
-        hits: list[Hit] = []
-        for row in db.vec_search(conn, self._embedder.embed_one(query), CANDIDATES, vaults):
-            hit = Hit(
-                vault=row["vault"],
-                path=row["path"],
-                heading=row["heading_path"],
-                tags=json.loads(row["tags"]),
-                text=row["text"].strip(),
-                similarity=1.0 - row["score"],
-            )
-            if hit.similarity < self._config.min_similarity or len(hits) == MAX_SNIPPETS:
-                break
-            if hit.section not in seen and all(hit.section != h.section for h in hits):
-                hits.append(hit)
+        best: dict[tuple[str, str, str], Hit] = {}
+        for query in queries:
+            for row in db.vec_search(conn, self._embedder.embed_one(query), CANDIDATES, vaults):
+                hit = Hit(
+                    vault=row["vault"],
+                    path=row["path"],
+                    heading=row["heading_path"],
+                    tags=json.loads(row["tags"]),
+                    text=row["text"].strip(),
+                    similarity=1.0 - row["score"],
+                )
+                if hit.section not in best or hit.similarity > best[hit.section].similarity:
+                    best[hit.section] = hit
+        hits = sorted(
+            (h for h in best.values() if h.similarity >= self._config.min_similarity and h.section not in seen),
+            key=lambda h: h.similarity,
+            reverse=True,
+        )[:MAX_SNIPPETS]
         if not hits:
             return None
         seen.update(hit.section for hit in hits)

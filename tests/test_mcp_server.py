@@ -157,6 +157,13 @@ def test_anchorhold_get_note_shared_vault(conn, shared_config, embedder, monkeyp
 
 
 PROMPT = "when should I prune the tomato plants"
+BOILERPLATE = (
+    "Do not search the user's notes: no anchorhold tools, no Obsidian vault reads, no obsidian-notes skill. "
+    "Use only what you already have in front of you. In your answer, state exactly where the information came from "
+    "(for example, text included with this task, a file path, or general knowledge). If you have no source for the "
+    "user's own method, say so plainly rather than guessing."
+)
+LONG_TASK = PROMPT + ". " + BOILERPLATE
 
 
 @pytest.fixture
@@ -238,6 +245,10 @@ def _number_prompt(monkeypatch, config, embedder):
     return 7
 
 
+def _long_unrelated(monkeypatch, config, embedder):
+    return BOILERPLATE, "Find HTTP retry logic"
+
+
 @pytest.mark.parametrize(
     "setup, want_err",
     [
@@ -301,6 +312,7 @@ def test_anchorhold_recall_match(recall_server, notice: bool, agents: bool):
         pytest.param(_no_prompt, "", id="no-prompt"),
         pytest.param(_empty_prompt, "", id="empty-prompt"),
         pytest.param(_number_prompt, "", id="prompt-not-text"),
+        pytest.param(_long_unrelated, "", id="long-unrelated-task"),
         pytest.param(_config_error, "recalling notes: reading config: config.toml: line 2\n", id="config-error"),
         pytest.param(_search_raises, "recalling notes: RuntimeError\n", id="search-raises"),
     ],
@@ -308,7 +320,10 @@ def test_anchorhold_recall_match(recall_server, notice: bool, agents: bool):
 def test_anchorhold_recall_agent(recall_server, embedder, monkeypatch, capsys, setup, want_err: str):
     # given
     prompt = setup(monkeypatch, recall_server, embedder)
-    tool_input = {"description": "Tomato care", "subagent_type": "Explore"}
+    description = "Tomato care"
+    if isinstance(prompt, tuple):
+        prompt, description = prompt
+    tool_input = {"description": description, "subagent_type": "Explore"}
     if prompt is not None:
         tool_input["prompt"] = prompt
 
@@ -322,6 +337,14 @@ def test_anchorhold_recall_agent(recall_server, embedder, monkeypatch, capsys, s
 
 
 @pytest.mark.parametrize(
+    "task, description",
+    [
+        pytest.param(PROMPT, "Tomato care", id="whole-task"),
+        pytest.param(LONG_TASK, "Tomato care", id="long-task-first-sentence"),
+        pytest.param(BOILERPLATE, "prune tomato plants", id="long-task-description"),
+    ],
+)
+@pytest.mark.parametrize(
     "notice, agent_type, want_agent",
     [
         pytest.param(True, "Explore", "Explore", id="notice"),
@@ -329,12 +352,19 @@ def test_anchorhold_recall_agent(recall_server, embedder, monkeypatch, capsys, s
         pytest.param(True, None, "general-purpose", id="no-agent-type"),
     ],
 )
-def test_anchorhold_recall_agent_match(recall_server, notice: bool, agent_type: str | None, want_agent: str):
+def test_anchorhold_recall_agent_match(
+    recall_server,
+    notice: bool,
+    agent_type: str | None,
+    want_agent: str,
+    task: str,
+    description: str,
+):
     # given
     recall_server.recall_notice = notice
     tool_input = {
-        "prompt": PROMPT,
-        "description": "Tomato care",
+        "prompt": task,
+        "description": description,
         "run_in_background": True,
         "model": "haiku",
     }
@@ -350,7 +380,7 @@ def test_anchorhold_recall_agent_match(recall_server, notice: bool, agent_type: 
     assert reply["hookEventName"] == "PreToolUse"
     assert "permissionDecision" not in reply
     assert {k: v for k, v in updated.items() if k != "prompt"} == {k: v for k, v in tool_input.items() if k != "prompt"}
-    assert updated["prompt"].startswith(PROMPT + "\n\n")
+    assert updated["prompt"].startswith(task + "\n\n")
     assert "[personal:tomatoes.md > Tomatoes]" in updated["prompt"]
     want_notice = f"anchorhold: added to agent ({want_agent}) tomatoes.md > Tomatoes"
     assert got.get("systemMessage") == (want_notice if notice else None)

@@ -1,5 +1,6 @@
 import os
 import shutil
+import sys
 import time
 from pathlib import Path
 
@@ -109,6 +110,7 @@ def test_run_without_vaults(conn, config, embedder):
     # then
     assert not stats.changed
     assert stats.warnings == ["indexing: no vaults configured; nothing to index"]
+    assert db_mod.status(conn)["warnings"] == stats.warnings
     assert db_mod.status(conn)["notes"] == 7
 
 
@@ -320,7 +322,9 @@ def test_run_online_only(conn, config, embedder, vault, online_only, monkeypatch
 def test_run_incomplete_scan_deletes_nothing(conn, config, embedder, vault, monkeypatch):
     # given
     (vault / "projects" / "plan (conflicted copy 2026-12-01).md").write_text("# Plan\n", encoding="utf-8", newline="")
+    (vault / "plan (conflicted copy 2026-12-02).md").write_text("# Plan\n", encoding="utf-8", newline="")
     indexer.run(conn, config, embedder=embedder)
+    (vault / "plan (conflicted copy 2026-12-02).md").unlink()
     scan = vault_mod.scan
 
     def partial(vault_config, exclude):
@@ -340,7 +344,29 @@ def test_run_incomplete_scan_deletes_nothing(conn, config, embedder, vault, monk
     assert stats.deleted == 0
     assert db_mod.status(conn)["notes"] == 7
     assert _skipped(conn) == [("projects/plan (conflicted copy 2026-12-01).md", "conflicted copy")]
-    assert any("could not read projects" in w for w in stats.warnings)
+    assert [w for w in stats.warnings if "could not read" in w] == [
+        "indexing personal: could not read projects; no notes were removed this run"
+    ]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot make a folder unreadable with chmod")
+def test_run_unreadable_vault(conn, config, embedder, vault):
+    # given
+    indexer.run(conn, config, embedder=embedder)
+    vault.chmod(0)
+
+    # when
+    try:
+        stats = indexer.run(conn, config, embedder=embedder)
+    finally:
+        vault.chmod(0o755)
+
+    # then
+    assert stats.deleted == 0
+    assert db_mod.status(conn)["notes"] == 7
+    assert [w for w in stats.warnings if w.startswith("indexing personal:")] == [
+        f"indexing personal: could not read {vault}; no notes were removed this run"
+    ]
 
 
 def test_run_saves_warnings(conn, config, embedder):

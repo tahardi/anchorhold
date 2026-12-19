@@ -24,7 +24,7 @@ from sqlite3 import Connection, Row
 from . import chunker, db, vault
 from .config import Config
 from .embedder import Embedder
-from .skipped_file import SkipReason
+from .skipped_file import SkippedFile, SkipReason
 from .vault_config import VaultConfig
 
 
@@ -113,15 +113,13 @@ def _index_vault(
         stats.warnings.append(_unavailable(vault_config, f"vault not found: {vault_config.path}", existing))
         return
     scan = vault.scan(vault_config, exclude)
-    if not scan.notes and not scan.skipped and existing:
+    if not scan.notes and not scan.skipped and scan.complete and existing:
         stats.warnings.append(_unavailable(vault_config, f"vault is empty: {vault_config.path}", existing))
         return
     with conn:
+        db.replace_skipped(conn, vault_config.name, scan.skipped + _unread_skips(conn, vault_config, scan.unreadable))
         if scan.complete:
-            db.replace_skipped(conn, vault_config.name, scan.skipped)
             db.set_meta(conn, f"links:{vault_config.name}", str(scan.links))
-        else:
-            db.add_skipped(conn, scan.skipped)
     online_only = [s.path for s in scan.skipped if s.reason is SkipReason.ONLINE_ONLY]
     if online_only and vault_config.shared:
         files = (
@@ -184,8 +182,7 @@ def _index_vault(
 
     if not scan.complete:
         stats.warnings.append(
-            f"indexing {vault_config.name}: could not read {', '.join(scan.unreadable)}; "
-            "notes that were there stay in search until it can be read"
+            f"indexing {vault_config.name}: could not read {', '.join(scan.unreadable)}; no notes were removed this run"
         )
         return
     for path, row in existing.items():
@@ -193,6 +190,17 @@ def _index_vault(
             with conn:
                 db.delete_note(conn, row["id"])
             stats.deleted += 1
+
+
+def _unread_skips(conn: Connection, vault_config: VaultConfig, unreadable: list[str]) -> list[SkippedFile]:
+    if str(vault_config.path) in unreadable:
+        unreadable = [""]
+    return [
+        SkippedFile(r["vault"], r["path"], SkipReason(r["reason"]), r["size"], r["mtime"])
+        for r in db.list_skipped(conn)
+        if r["vault"] == vault_config.name
+        and any(not u or r["path"] == u or r["path"].startswith(f"{u}/") for u in unreadable)
+    ]
 
 
 def _unavailable(vault_config: VaultConfig, problem: str, existing: dict[str, Row]) -> str:

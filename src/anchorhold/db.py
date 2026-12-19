@@ -266,10 +266,6 @@ def insert_embeddings(conn: sqlite3.Connection, ids: list[int], vectors: list[li
 
 def replace_skipped(conn: sqlite3.Connection, vault: str, files: list[SkippedFile]) -> None:
     conn.execute("DELETE FROM skipped WHERE vault=?", (vault,))
-    add_skipped(conn, files)
-
-
-def add_skipped(conn: sqlite3.Connection, files: list[SkippedFile]) -> None:
     conn.executemany(
         "INSERT OR REPLACE INTO skipped(vault, path, reason, size, mtime) VALUES(?,?,?,?,?)",
         [(f.vault, f.path, str(f.reason), f.size, f.mtime) for f in files],

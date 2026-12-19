@@ -263,12 +263,16 @@ def _cmd_status(conn, cfg, args) -> int:
         print(f"{k}: {v}")
     for v in vaults:
         state = ("shared" if v["shared"] else "private") + ("" if v["exists"] else ", missing")
-        skipped = ", ".join(f"{n} {reason}" for reason, n in v["skipped"].items()) or "none"
+        skipped = ", ".join(f"{n} {_plural(reason, n)}" for reason, n in v["skipped"].items()) or "none"
         print(f"vault {v['name']}: {v['path']} ({state})")
         print(f"  notes {v['notes']}, links {v['links']}, skipped: {skipped}")
     for w in warnings:
         print(f"warning: {w}")
     return 0
+
+
+def _plural(reason: str, count: int) -> str:
+    return reason.replace("copy", "copies") if count != 1 else reason
 
 
 def _expanded_path(value: str) -> Path:

@@ -142,14 +142,11 @@ def test_unindexed_name_rejected(target, bad: str):
     assert not (root / bad).exists()
 
 
-def test_link_inside_vault_rejected(target):
+def test_link_inside_vault_rejected(target, link_folder):
     # given
     config, name, root = target
     (root / "real").mkdir()
-    try:
-        (root / "alias").symlink_to(root / "real", target_is_directory=True)
-    except OSError:
-        pytest.skip("creating symlinks needs Developer Mode or admin on Windows")
+    link_folder(root / "alias", root / "real")
 
     # when
     with pytest.raises(writer.WriteError, match="link"):

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -32,14 +31,7 @@ def test_parse_reads_frontmatter_with_or_without_bom(tmp_path: Path, prefix: byt
     assert (parsed.title, parsed.tags) == ("Real Title", ["alpha"])
 
 
-def _link_folder(link: Path, target: Path) -> None:
-    if sys.platform == "win32":
-        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True)
-    else:
-        link.symlink_to(target, target_is_directory=True)
-
-
-def test_scan_skips(tmp_path: Path) -> None:
+def test_scan_skips(tmp_path: Path, link_folder) -> None:
     # given
     root, outside = tmp_path / "vault", tmp_path / "outside"
     (root / "drafts").mkdir(parents=True)
@@ -54,7 +46,7 @@ def test_scan_skips(tmp_path: Path) -> None:
         (root / "linked.md").symlink_to(outside / "elsewhere.md")
     except OSError:
         pytest.skip("creating symlinks needs Developer Mode or admin on Windows")
-    _link_folder(root / "linked", outside)
+    link_folder(root / "linked", outside)
     locked = root / "locked"
     if sys.platform != "win32":
         locked.mkdir()

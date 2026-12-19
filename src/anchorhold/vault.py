@@ -58,7 +58,7 @@ def scan(vault: VaultConfig, exclude: list[str]) -> ScanResult:
             with os.scandir(folder) as listing:
                 entries = sorted(listing, key=lambda e: e.name)
         except OSError:
-            result.unreadable.append(_relative(vault, folder))
+            result.unreadable.append(_relative(vault, folder) if folder != str(vault.path) else str(vault.path))
             return
         for entry in entries:
             if entry.name in excluded or entry.name.startswith((".", "~$")):

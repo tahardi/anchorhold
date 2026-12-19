@@ -16,7 +16,7 @@ shared = true
 
 [recall]
 enabled = true
-min_similarity = 0.5
+min_similarity = 0.45
 
 [index]
 exclude = [".obsidian", ".trash", ".git", ".smart-env"]

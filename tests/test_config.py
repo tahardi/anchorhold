@@ -65,7 +65,7 @@ recall = false
                 VaultConfig("shared", Path("{tmp}/shared-notes"), shared=True, recall=False),
             ],
             Path("{tmp}/index.db"),
-            (True, 0.5),
+            (True, 0.45),
             id="two-vaults-in-order-with-defaults",
         ),
         pytest.param(
@@ -73,7 +73,7 @@ recall = false
             {},
             [VaultConfig("personal", Path("~/notes").expanduser())],
             config_mod.DEFAULT_DB,
-            (True, 0.5),
+            (True, 0.45),
             id="single-vault-setting-is-private-personal",
         ),
         pytest.param(
@@ -81,7 +81,7 @@ recall = false
             {"ANCHORHOLD_VAULT": "{tmp}/one-off"},
             [VaultConfig("personal", Path("{tmp}/one-off"))],
             config_mod.DEFAULT_DB.parent / "env-index.db",
-            (True, 0.5),
+            (True, 0.45),
             id="env-vault-replaces-vaults-and-uses-own-index",
         ),
         pytest.param(
@@ -89,7 +89,7 @@ recall = false
             {"ANCHORHOLD_VAULT": "{tmp}/one-off", "ANCHORHOLD_DB": "{tmp}/one-off.db"},
             [VaultConfig("personal", Path("{tmp}/one-off"))],
             Path("{tmp}/one-off.db"),
-            (True, 0.5),
+            (True, 0.45),
             id="env-vault-with-env-db",
         ),
         pytest.param(
@@ -97,7 +97,7 @@ recall = false
             {},
             [],
             config_mod.DEFAULT_DB,
-            (True, 0.5),
+            (True, 0.45),
             id="no-file-no-vaults",
         ),
         pytest.param(
@@ -108,7 +108,7 @@ recall = false
                 VaultConfig("shared", Path("{tmp}/shared-notes"), shared=True, recall=False),
             ],
             Path("{tmp}/other.db"),
-            (True, 0.5),
+            (True, 0.45),
             id="env-db-keeps-configured-vaults",
         ),
         pytest.param(

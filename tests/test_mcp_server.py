@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 from pathlib import Path
 
@@ -128,25 +129,35 @@ def test_cmd_get_missing_file(indexed, vault: Path, vm_note: str, config, capsys
     assert capsys.readouterr().err == f"note not found (or ambiguous suffix): {vm_note}\n"
 
 
-def test_anchorhold_recall_reply():
+@pytest.mark.parametrize(
+    "prompt, want",
+    [
+        ('say "hi"\nthen stop', json.dumps('say "hi"\nthen stop')),
+        ("x" * 100_000, json.dumps("x" * 1_000)),
+    ],
+)
+def test_anchorhold_recall_reply(prompt: str, want: str):
     # given
-    prompt = 'say "hi"\nthen stop'
+    args = {"prompt": prompt, "session_id": "session-1"}
 
     # when
-    got = json.loads(mcp_server.anchorhold_recall(prompt, "session-1"))
+    got = asyncio.run(mcp_server.mcp.call_tool("anchorhold_recall", args))
 
     # then
-    assert got["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit"
-    assert mcp_server.RECALL_TEST_PHRASE in got["hookSpecificOutput"]["additionalContext"]
-    assert json.dumps(prompt) in got["hookSpecificOutput"]["additionalContext"]
+    assert [c.type for c in got] == ["text"]
+    reply = json.loads(got[0].text)["hookSpecificOutput"]
+    assert reply["hookEventName"] == "UserPromptSubmit"
+    assert mcp_server.RECALL_TEST_PHRASE in reply["additionalContext"]
+    assert reply["additionalContext"].endswith(f"received this prompt: {want}")
 
 
 def test_anchorhold_recall_reset():
     # given
-    session_id = "session-1"
+    args = {"session_id": "session-1"}
 
     # when
-    got = mcp_server.anchorhold_recall_reset(session_id)
+    got = asyncio.run(mcp_server.mcp.call_tool("anchorhold_recall_reset", args))
 
     # then
-    assert json.loads(got) == {}
+    assert [c.type for c in got] == ["text"]
+    assert json.loads(got[0].text) == {}

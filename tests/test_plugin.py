@@ -17,17 +17,20 @@ PLUGIN_FILES = [
 
 def test_plugin_files():
     # given
-    registered = {t.name for t in asyncio.run(mcp_server.mcp.list_tools())}
+    registered = {t.name: t.inputSchema for t in asyncio.run(mcp_server.mcp.list_tools())}
 
     # when
     marketplace, manifest, servers, hooks = (json.loads((ROOT / p).read_text(encoding="utf-8")) for p in PLUGIN_FILES)
 
     # then
+    assert marketplace["name"] == "anchorhold"
     assert [p["name"] for p in marketplace["plugins"]] == ["anchorhold"]
     assert manifest["name"] == "anchorhold"
+    assert "version" not in manifest
     assert servers["mcpServers"]["anchorhold"]["command"] == "anchorhold-mcp"
     entries = [h for groups in hooks["hooks"].values() for group in groups for h in group["hooks"]]
     assert entries
     for entry in entries:
         assert entry["server"] == "plugin:anchorhold:anchorhold"
-        assert entry["tool"] in registered
+        schema = registered[entry["tool"]]
+        assert set(schema.get("required", [])) <= set(entry["input"]) <= set(schema["properties"])

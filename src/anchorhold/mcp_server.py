@@ -20,6 +20,8 @@ from .note_parts import leading_line, section_list, split_parts
 from .reader import ReadError, locate, read_note
 from .recall import Found, Recall
 from .recall_query import first_sentence
+from .watch_lock import is_watching
+from .watcher import Watcher
 
 INSTRUCTIONS = """\
 Anchorhold searches, reads, and saves the user's Obsidian notes through a local index of one or more vaults.
@@ -51,8 +53,7 @@ Privacy:
 - Never copy text from a private vault into a shared vault, a pull request, a card, or any other shared place \
 unless the user asks.
 
-If results look stale or missing, anchorhold_status shows how fresh the index is and which vault saves go to. If a \
-note changed in the last few minutes, run anchorhold index in a shell first: it is quick and reads only what changed.
+If results look stale or missing, anchorhold_status shows how fresh the index is and which vault saves go to.
 """
 
 mcp = FastMCP("anchorhold", instructions=INSTRUCTIONS)
@@ -60,6 +61,7 @@ _cfg = None
 _conn = None
 _embedder = Embedder()
 _recall: Recall | None = None
+_watcher: Watcher | None = None
 READY_SECONDS = 4.0
 OPEN_ERRORS = (config_mod.ConfigError, db_mod.RebuildError)
 
@@ -106,6 +108,8 @@ def anchorhold_search(
         embedder=_embedder,
     )
     if not results:
+        if db_mod.get_meta(conn, "last_index_at") is None:
+            return "the index is still being built; try again in a minute"
         return "no results"
     return json.dumps([r.to_dict() for r in results], indent=2)
 
@@ -212,6 +216,7 @@ def anchorhold_status() -> str:
     write_vault = cfg.write_vault()
     info["vault"] = str(write_vault.path) if write_vault else None
     info["vaults"] = db_mod.vault_status(conn, cfg)
+    info["watching"] = is_watching(cfg.db)
     return json.dumps(info, indent=2)
 
 
@@ -295,8 +300,21 @@ def anchorhold_recall_reset(session_id: str = "") -> str:
 
 
 def main() -> None:
+    global _watcher
     recall_log.prune()
+    _watcher = _start_watcher()
     mcp.run()
+
+
+def _start_watcher() -> Watcher | None:
+    try:
+        cfg = config_mod.load()
+    except config_mod.ConfigError as e:
+        print(f"watching: {e}", file=sys.stderr)
+        return None
+    watcher = Watcher(cfg, _embedder)
+    watcher.start()
+    return watcher
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ dependencies = [
     "pyyaml>=6",
     "mcp>=1.10,<1.31",
     "filelock>=3.12",
+    "watchdog>=7.1.1",
 ]
 
 # Ceilings for transitive deps whose newest artifacts are quarantined by

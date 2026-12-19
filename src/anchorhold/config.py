@@ -81,6 +81,10 @@ def _config(data: dict) -> Config:
         else:
             db = DEFAULT_DB
 
+    for v in vaults:
+        if db.resolve().is_relative_to(v.path.resolve()):
+            raise ConfigError(f"db {db} is inside vault {v.name!r}; move it outside every vault")
+
     index = data.get("index", {})
     search = data.get("search", {})
     recall = data.get("recall", {})

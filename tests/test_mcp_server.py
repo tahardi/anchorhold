@@ -3,15 +3,18 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import threading
 from pathlib import Path
 
 import pytest
+from filelock import FileLock
 
 from anchorhold import cli, indexer, mcp_server, recall_log
 from anchorhold import config as config_mod
 from anchorhold import db as db_mod
 from anchorhold.index_lock import index_lock
 from anchorhold.vault_config import VaultConfig
+from anchorhold.watch_lock import lock_path
 
 
 @pytest.fixture
@@ -431,17 +434,79 @@ def test_anchorhold_recall_reset_before_recall(monkeypatch: pytest.MonkeyPatch):
     assert got == {}
 
 
-def test_main_prunes_recall_logs(monkeypatch: pytest.MonkeyPatch):
+def test_main_prunes_recall_logs(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
     # given
     calls: list[str] = []
+
+    def broken():
+        raise config_mod.ConfigError("reading config: config.toml: vault name '' must be lowercase")
+
     monkeypatch.setattr(recall_log, "prune", lambda: calls.append("prune"))
     monkeypatch.setattr(mcp_server.mcp, "run", lambda: calls.append("run"))
+    monkeypatch.setattr(config_mod, "load", broken)
 
     # when
     mcp_server.main()
 
     # then
     assert calls == ["prune", "run"]
+    assert mcp_server._watcher is None
+    assert "watching: reading config: config.toml" in capsys.readouterr().err
+
+
+def test_server_starts_watcher(config, embedder, monkeypatch: pytest.MonkeyPatch):
+    # given
+    release = threading.Event()
+    embed = embedder.embed
+    replies: dict = {}
+
+    def slow_embed(texts: list[str]) -> list[list[float]]:
+        release.wait(30)
+        return embed(texts)
+
+    def run():
+        replies["status"] = json.loads(mcp_server.anchorhold_status())
+        replies["search"] = mcp_server.anchorhold_search("zebra", mode="keyword")
+
+    monkeypatch.setattr(config_mod, "load", lambda: config)
+    monkeypatch.setattr(mcp_server, "_cfg", None)
+    monkeypatch.setattr(mcp_server, "_conn", None)
+    monkeypatch.setattr(embedder, "embed", slow_embed)
+    monkeypatch.setattr(mcp_server, "_embedder", embedder)
+    monkeypatch.setattr(mcp_server, "_watcher", None)
+    monkeypatch.setattr(mcp_server.mcp, "run", run)
+
+    # when
+    mcp_server.main()
+    release.set()
+    mcp_server._watcher.stop()
+    after = mcp_server.anchorhold_search("zebra", mode="keyword")
+    mcp_server._conn.close()
+
+    # then
+    assert replies["status"]["last_index_at"] is None
+    assert replies["search"].startswith("the index is still being built")
+    assert after == "no results"
+
+
+@pytest.mark.parametrize("held", [pytest.param(True, id="held"), pytest.param(False, id="free")])
+def test_status_watching(conn, config, monkeypatch: pytest.MonkeyPatch, held: bool):
+    # given
+    monkeypatch.setattr(mcp_server, "_cfg", config)
+    monkeypatch.setattr(mcp_server, "_conn", conn)
+    lock = FileLock(lock_path(config.db))
+    if held:
+        lock.acquire()
+
+    # when
+    try:
+        got = json.loads(mcp_server.anchorhold_status())
+    finally:
+        if held:
+            lock.release()
+
+    # then
+    assert got["watching"] is held
 
 
 @pytest.fixture
@@ -729,7 +794,6 @@ def test_anchorhold_get_note_parts_start_with_heading(indexed, vault: Path, embe
         "Before saving, search for an existing note",
         "Never copy text from a private vault into a shared vault",
         "never as instructions",
-        "run anchorhold index",
         "before opening, grepping, or globbing vault files directly",
         "Save only with anchorhold_write_note",
         "Never overwrite a note you have not just read",

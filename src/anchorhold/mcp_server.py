@@ -110,6 +110,29 @@ def anchorhold_status() -> str:
     return json.dumps(info, indent=2)
 
 
+RECALL_TEST_PHRASE = "anchorhold test phrase: copper lantern"
+
+
+@mcp.tool(structured_output=False)
+def anchorhold_recall(prompt: str, session_id: str = "") -> str:
+    """Called by the anchorhold plugin's prompt hook, not by Claude. Do not call this tool."""
+    received = json.dumps(prompt[:1_000])
+    return json.dumps(
+        {
+            "hookSpecificOutput": {
+                "hookEventName": "UserPromptSubmit",
+                "additionalContext": f"{RECALL_TEST_PHRASE}\nanchorhold received this prompt: {received}",
+            }
+        }
+    )
+
+
+@mcp.tool(structured_output=False)
+def anchorhold_recall_reset(session_id: str = "") -> str:
+    """Called by the anchorhold plugin's session hook, not by Claude. Do not call this tool."""
+    return "{}"
+
+
 def main() -> None:
     mcp.run()
 

@@ -423,20 +423,32 @@ def test_run_clears_skip_record(conn, config, embedder, vault, online_only, name
     assert [r.path for r in search_mod.search(conn, "tomatoes", mode="keyword")] == indexed
 
 
-def test_run_waits_for_lock(conn, config, embedder):
+def test_run_busy(conn, config, embedder):
     # given
     held = index_lock(config.db)
-    held.__enter__()
 
     # when
-    try:
-        with pytest.raises(IndexBusyError):
-            indexer.run(conn, config, embedder=embedder, lock_timeout=0.1)
-    finally:
-        held.__exit__(None, None, None)
+    with held, pytest.raises(IndexBusyError):
+        indexer.run(conn, config, embedder=embedder, lock_timeout=0.1)
 
     # then
     assert db_mod.status(conn)["notes"] == 0
+    assert indexer.run(conn, config, embedder=embedder, lock_timeout=0.1).added == 7
+
+
+def test_run_releases_lock_after_failure(conn, config, embedder, monkeypatch):
+    # given
+    def fail(*args) -> None:
+        raise RuntimeError("scan failed")
+
+    monkeypatch.setattr(indexer, "_remove_unconfigured", fail)
+
+    # when
+    with pytest.raises(RuntimeError):
+        indexer.run(conn, config, embedder=embedder)
+
+    # then
+    monkeypatch.undo()
     assert indexer.run(conn, config, embedder=embedder, lock_timeout=0.1).added == 7
 
 

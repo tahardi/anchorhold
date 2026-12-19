@@ -11,12 +11,20 @@ from anchorhold import db as db_mod
 from anchorhold import indexer
 from anchorhold.config import Config
 from anchorhold.embedder import Embedder
-from anchorhold.recall import Recall
+from anchorhold.recall import MAX_SNIPPETS, Recall
+from anchorhold.recall_query import first_sentence
 from anchorhold.vault_config import VaultConfig
 
 PROMPT = "when should I prune the tomato plants"
 TOMATO = "# Tomatoes\n\nprune tomato plants after the first flowers\n"
 CATS = "# Cats\n\nfeed the cat twice a day\n"
+BOILERPLATE = (
+    "Do not search the user's notes: no anchorhold tools, no Obsidian vault reads, no obsidian-notes skill. "
+    "Use only what you already have in front of you. In your answer, state exactly where the information came from "
+    "(for example, text included with this task, a file path, or general knowledge). If you have no source for the "
+    "user's own method, say so plainly rather than guessing."
+)
+LONG_TASK = PROMPT + ". " + BOILERPLATE
 
 
 @pytest.fixture
@@ -223,6 +231,119 @@ def test_recall_agent_fresh(make_index, embedder):
     assert [hit.path for hit in agent_after_typed.hits] == ["tomatoes.md"]
     assert [hit.path for hit in agent.hits] == ["tomatoes.md"]
     assert [hit.path for hit in typed_after_agent.hits] == ["tomatoes.md"]
+
+
+@pytest.mark.parametrize(
+    "prompt, agent, extra, want_paths, want_search",
+    [
+        pytest.param(LONG_TASK, "Explore", (), None, None, id="whole-task-misses"),
+        pytest.param(LONG_TASK, None, (), None, None, id="typed-unchanged"),
+        pytest.param(
+            LONG_TASK,
+            "Explore",
+            (("first_sentence", first_sentence(LONG_TASK)),),
+            ["tomatoes.md"],
+            "first_sentence",
+            id="first-sentence-matches",
+        ),
+        pytest.param(
+            BOILERPLATE,
+            "Explore",
+            (("description", "prune the tomato plants"),),
+            ["tomatoes.md"],
+            "description",
+            id="description-matches",
+        ),
+        pytest.param(
+            BOILERPLATE,
+            "Explore",
+            (("description", "Find HTTP retry logic"),),
+            None,
+            None,
+            id="unrelated-long-task",
+        ),
+        pytest.param(
+            "feed the hungry cat tonight",
+            "Explore",
+            (("description", "tomatoes"),),
+            ["cats.md"],
+            "prompt",
+            id="short-extra-skipped",
+        ),
+        pytest.param(
+            PROMPT,
+            "Explore",
+            (("first_sentence", PROMPT),),
+            ["tomatoes.md"],
+            "prompt",
+            id="same-text-searched-once",
+        ),
+    ],
+)
+def test_recall_extra(
+    make_index,
+    embedder,
+    prompt: str,
+    agent: str | None,
+    extra: tuple[tuple[str, str], ...],
+    want_paths: list[str] | None,
+    want_search: str | None,
+):
+    # given
+    config, conn = make_index({"personal": {"tomatoes.md": TOMATO, "cats.md": CATS}}, min_similarity=0.25)
+
+    # when
+    found = Recall(config, embedder).find(conn, prompt, "s1", agent=agent, extra=extra)
+
+    # then
+    if want_paths is None:
+        assert found is None
+    else:
+        assert [hit.path for hit in found.hits] == want_paths
+        assert [hit.search for hit in found.hits] == [want_search]
+
+
+def test_recall_extra_merge(make_index, embedder):
+    # given
+    config, conn = make_index({"personal": {"tomatoes.md": TOMATO, "cats.md": CATS}}, min_similarity=0.25)
+    recall = Recall(config, embedder)
+    alone = [recall.find(conn, text, "s1", agent="Explore") for text in (PROMPT, "prune tomato plants")]
+    assert alone[0].hits[0].similarity < alone[1].hits[0].similarity
+
+    # when
+    found = recall.find(conn, PROMPT, "s1", agent="Explore", extra=(("description", "prune tomato plants"),))
+
+    # then
+    assert [hit.path for hit in found.hits] == ["tomatoes.md"]
+    assert found.hits[0].similarity == alone[1].hits[0].similarity
+    assert found.hits[0].search == "description"
+
+
+def test_recall_extra_sort_and_cap(make_index, embedder):
+    # given
+    notes = {
+        "tomatoes.md": TOMATO,
+        "cats.md": CATS,
+        "bread.md": "# Bread\n\nbake sourdough bread on sunday\n",
+        "bikes.md": "# Bikes\n\noil the bike chain every month\n",
+        "taxes.md": "# Taxes\n\nfile the tax return in april\n",
+    }
+    config, conn = make_index({"personal": notes}, min_similarity=0.0)
+
+    # when
+    found = Recall(config, embedder).find(
+        conn,
+        "feed the cat twice",
+        "s1",
+        agent="Explore",
+        extra=(("description", "prune tomato plants"), ("first_sentence", "bake sourdough bread")),
+    )
+
+    # then
+    similarities = [hit.similarity for hit in found.hits]
+    assert len(found.hits) == MAX_SNIPPETS
+    assert similarities == sorted(similarities, reverse=True)
+    assert {"tomatoes.md", "cats.md", "bread.md"} == {hit.path for hit in found.hits}
 
 
 WORDS = (

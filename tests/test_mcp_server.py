@@ -157,6 +157,13 @@ def test_anchorhold_get_note_shared_vault(conn, shared_config, embedder, monkeyp
 
 
 PROMPT = "when should I prune the tomato plants"
+BOILERPLATE = (
+    "Do not search the user's notes: no anchorhold tools, no Obsidian vault reads, no obsidian-notes skill. "
+    "Use only what you already have in front of you. In your answer, state exactly where the information came from "
+    "(for example, text included with this task, a file path, or general knowledge). If you have no source for the "
+    "user's own method, say so plainly rather than guessing."
+)
+LONG_TASK = PROMPT + ". " + BOILERPLATE
 
 
 @pytest.fixture
@@ -238,6 +245,10 @@ def _number_prompt(monkeypatch, config, embedder):
     return 7
 
 
+def _long_unrelated(monkeypatch, config, embedder):
+    return BOILERPLATE
+
+
 @pytest.mark.parametrize(
     "setup, want_err",
     [
@@ -285,30 +296,36 @@ def test_anchorhold_recall_match(recall_server, notice: bool, agents: bool):
     logs = list(recall_log.LOG_DIR.glob("recall-*.jsonl"))
     assert len(logs) == 1
     lines = [json.loads(line) for line in logs[0].read_text(encoding="utf-8").splitlines()]
-    assert [(line["session_id"], line["path"], line["heading"], line["agent"]) for line in lines] == [
-        ("session-1", "tomatoes.md", "Tomatoes", None)
+    assert [(line["session_id"], line["path"], line["heading"], line["agent"], line["search"]) for line in lines] == [
+        ("session-1", "tomatoes.md", "Tomatoes", None, "prompt")
     ]
     assert "tomato plants" not in logs[0].read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(
-    "setup, want_err",
+    "setup, description, want_err",
     [
-        pytest.param(_no_match, "", id="no-match"),
-        pytest.param(_disabled, "", id="recall-disabled"),
-        pytest.param(_agents_disabled, "", id="agents-disabled"),
-        pytest.param(_not_ready, "", id="model-not-ready"),
-        pytest.param(_no_prompt, "", id="no-prompt"),
-        pytest.param(_empty_prompt, "", id="empty-prompt"),
-        pytest.param(_number_prompt, "", id="prompt-not-text"),
-        pytest.param(_config_error, "recalling notes: reading config: config.toml: line 2\n", id="config-error"),
-        pytest.param(_search_raises, "recalling notes: RuntimeError\n", id="search-raises"),
+        pytest.param(_no_match, "Tomato care", "", id="no-match"),
+        pytest.param(_disabled, "Tomato care", "", id="recall-disabled"),
+        pytest.param(_agents_disabled, "Tomato care", "", id="agents-disabled"),
+        pytest.param(_not_ready, "Tomato care", "", id="model-not-ready"),
+        pytest.param(_no_prompt, "Tomato care", "", id="no-prompt"),
+        pytest.param(_empty_prompt, "Tomato care", "", id="empty-prompt"),
+        pytest.param(_number_prompt, "Tomato care", "", id="prompt-not-text"),
+        pytest.param(_long_unrelated, "Find HTTP retry logic", "", id="long-unrelated-task"),
+        pytest.param(
+            _config_error,
+            "Tomato care",
+            "recalling notes: reading config: config.toml: line 2\n",
+            id="config-error",
+        ),
+        pytest.param(_search_raises, "Tomato care", "recalling notes: RuntimeError\n", id="search-raises"),
     ],
 )
-def test_anchorhold_recall_agent(recall_server, embedder, monkeypatch, capsys, setup, want_err: str):
+def test_anchorhold_recall_agent(recall_server, embedder, monkeypatch, capsys, setup, description: str, want_err: str):
     # given
     prompt = setup(monkeypatch, recall_server, embedder)
-    tool_input = {"description": "Tomato care", "subagent_type": "Explore"}
+    tool_input = {"description": description, "subagent_type": "Explore"}
     if prompt is not None:
         tool_input["prompt"] = prompt
 
@@ -322,6 +339,16 @@ def test_anchorhold_recall_agent(recall_server, embedder, monkeypatch, capsys, s
 
 
 @pytest.mark.parametrize(
+    "task, description, want_search",
+    [
+        pytest.param(PROMPT, "Tomato care", "prompt", id="whole-task"),
+        pytest.param(LONG_TASK, "Tomato care", "first_sentence", id="long-task-first-sentence"),
+        pytest.param(BOILERPLATE, "prune tomato plants", "description", id="long-task-description"),
+        pytest.param(LONG_TASK, None, "first_sentence", id="no-description"),
+        pytest.param(LONG_TASK, 7, "first_sentence", id="description-not-text"),
+    ],
+)
+@pytest.mark.parametrize(
     "notice, agent_type, want_agent",
     [
         pytest.param(True, "Explore", "Explore", id="notice"),
@@ -329,15 +356,24 @@ def test_anchorhold_recall_agent(recall_server, embedder, monkeypatch, capsys, s
         pytest.param(True, None, "general-purpose", id="no-agent-type"),
     ],
 )
-def test_anchorhold_recall_agent_match(recall_server, notice: bool, agent_type: str | None, want_agent: str):
+def test_anchorhold_recall_agent_match(
+    recall_server,
+    notice: bool,
+    agent_type: str | None,
+    want_agent: str,
+    task: str,
+    description: str | int | None,
+    want_search: str,
+):
     # given
     recall_server.recall_notice = notice
     tool_input = {
-        "prompt": PROMPT,
-        "description": "Tomato care",
+        "prompt": task,
         "run_in_background": True,
         "model": "haiku",
     }
+    if description is not None:
+        tool_input["description"] = description
     if agent_type is not None:
         tool_input["subagent_type"] = agent_type
 
@@ -350,14 +386,14 @@ def test_anchorhold_recall_agent_match(recall_server, notice: bool, agent_type: 
     assert reply["hookEventName"] == "PreToolUse"
     assert "permissionDecision" not in reply
     assert {k: v for k, v in updated.items() if k != "prompt"} == {k: v for k, v in tool_input.items() if k != "prompt"}
-    assert updated["prompt"].startswith(PROMPT + "\n\n")
+    assert updated["prompt"].startswith(task + "\n\n")
     assert "[personal:tomatoes.md > Tomatoes]" in updated["prompt"]
     want_notice = f"anchorhold: added to agent ({want_agent}) tomatoes.md > Tomatoes"
     assert got.get("systemMessage") == (want_notice if notice else None)
     logs = list(recall_log.LOG_DIR.glob("recall-*.jsonl"))
     lines = [json.loads(line) for line in logs[0].read_text(encoding="utf-8").splitlines()]
-    assert [(line["session_id"], line["path"], line["agent"]) for line in lines] == [
-        ("session-1", "tomatoes.md", want_agent)
+    assert [(line["session_id"], line["path"], line["agent"], line["search"]) for line in lines] == [
+        ("session-1", "tomatoes.md", want_agent, want_search)
     ]
 
 

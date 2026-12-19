@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from anchorhold.recall_query import recall_query
+from anchorhold.recall_query import first_sentence, recall_query
 
 LONG = "garden " * 20_000
 
@@ -36,6 +36,34 @@ def test_recall_query(prompt: str, want: str | None):
 
     # when
     got = recall_query(text)
+
+    # then
+    assert got == want
+
+
+@pytest.mark.parametrize(
+    "text, want",
+    [
+        pytest.param(
+            "Find out how the user prunes their tomato plants. Do not search the notes.",
+            "Find out how the user prunes their tomato plants.",
+            id="period",
+        ),
+        pytest.param("Which note covers compost? Then summarize it.", "Which note covers compost?", id="question-mark"),
+        pytest.param("Stop now! Then wait.", "Stop now!", id="exclamation"),
+        pytest.param("Version 1.2 is out. Read the notes.", "Version 1.2 is out.", id="period-inside-number"),
+        pytest.param("no ending punctuation here", "no ending punctuation here", id="no-sentence-end"),
+        pytest.param("  Prune tomatoes.\nThen water them.", "Prune tomatoes.", id="leading-space-and-newline"),
+        pytest.param("Prune tomatoes.", "Prune tomatoes.", id="one-sentence"),
+        pytest.param("  \n ", "", id="blank"),
+    ],
+)
+def test_first_sentence(text: str, want: str):
+    # given
+    task = text
+
+    # when
+    got = first_sentence(task)
 
     # then
     assert got == want

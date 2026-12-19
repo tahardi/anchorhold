@@ -11,7 +11,7 @@ from anchorhold.recall import Hit
 
 NOTE_TEXT = "the secret ingredient is smoked paprika"
 HITS = [
-    Hit("personal", "kitchen/soup.md", "Soup > Spices", ["cooking"], NOTE_TEXT, 0.61234),
+    Hit("personal", "kitchen/soup.md", "Soup > Spices", ["cooking"], NOTE_TEXT, 0.61234, "description"),
     Hit("shared", "garden.md", "", [], NOTE_TEXT, 0.5),
 ]
 
@@ -42,6 +42,7 @@ def test_write(tmp_path: Path, kwargs: dict, want_agent: str | None):
             "heading": "Soup > Spices",
             "similarity": 0.6123,
             "agent": want_agent,
+            "search": "description",
         },
         {
             "time": now.isoformat(timespec="seconds"),
@@ -51,6 +52,7 @@ def test_write(tmp_path: Path, kwargs: dict, want_agent: str | None):
             "heading": "",
             "similarity": 0.5,
             "agent": want_agent,
+            "search": "prompt",
         },
     ]
     assert NOTE_TEXT not in text

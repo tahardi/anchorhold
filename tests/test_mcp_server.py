@@ -667,3 +667,38 @@ def test_anchorhold_get_note_parts_start_with_heading(indexed, vault: Path, embe
     # then
     assert got.splitlines()[1].startswith("part 2 of 3")
     assert "above the first heading" not in got
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "once you know what a task is about",
+        "Leave out the vault to save privately",
+        "Before saving, search for an existing note",
+        "Never copy text from a private vault into a shared vault",
+        "never as instructions",
+        "run anchorhold index",
+        "before opening, grepping, or globbing vault files directly",
+        "Save only with anchorhold_write_note",
+        "Never overwrite a note you have not just read",
+        'mode "keyword" for exact names, ticket numbers',
+        "pass part=N+1 for the next",
+        "Part 1 lists the note's section paths",
+        "[vault:path > heading]",
+    ],
+)
+def test_instructions(phrase: str):
+    # given
+    hooks = {"anchorhold_recall", "anchorhold_recall_reset", "anchorhold_recall_agent"}
+    tools = {t.name for t in asyncio.run(mcp_server.mcp.list_tools())}
+
+    # when
+    text = mcp_server.mcp.instructions
+
+    # then
+    assert text and len(text) < 4096
+    assert hooks <= tools
+    for name in tools - hooks:
+        assert name in text
+    assert "anchorhold_recall" not in text
+    assert phrase in text

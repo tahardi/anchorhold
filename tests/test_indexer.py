@@ -92,7 +92,7 @@ def test_embeddings_written(conn, config, embedder):
         return
     stats = indexer.run(conn, config, embedder=embedder)
     assert stats.embedded > 0
-    assert db_mod.unembedded_chunk_ids(conn) == []
+    assert db_mod.unembedded_chunks(conn) == []
 
 
 def test_run_without_vaults(conn, config, embedder):
@@ -206,3 +206,55 @@ def test_run_reports_deleted_files(conn, shared_config, embedder, deleted, remai
     # then
     assert _notes(conn) == remaining
     assert stats.deleted == 1
+
+
+class _RaisingEmbedder:
+    model_name = "fake-embedder-for-tests"
+
+    def __init__(self, error: BaseException) -> None:
+        self.error = error
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        raise self.error
+
+
+class _CountingEmbedder:
+    def __init__(self, inner) -> None:
+        self.inner = inner
+        self.model_name = inner.model_name
+        self.calls = 0
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        self.calls += 1
+        return self.inner.embed(texts)
+
+
+@pytest.mark.parametrize("error", [RuntimeError("model download failed"), KeyboardInterrupt()])
+def test_run_repairs_missing_embeddings(conn, config, embedder, error):
+    # given
+    try:
+        indexer.run(conn, config, embedder=_RaisingEmbedder(error))
+    except KeyboardInterrupt:
+        pass
+
+    # when
+    stats = indexer.run(conn, config, embedder=embedder)
+
+    # then
+    assert stats.unchanged == 7
+    assert stats.embedded > 0
+    assert db_mod.unembedded_chunks(conn) == []
+
+
+def test_run_skips_embedder_when_nothing_missing(conn, config, embedder, vault):
+    # given
+    (vault / "empty.md").write_text("")
+    indexer.run(conn, config, embedder=embedder)
+    counting = _CountingEmbedder(embedder)
+
+    # when
+    stats = indexer.run(conn, config, embedder=counting)
+
+    # then
+    assert counting.calls == 0
+    assert stats.embedded == 0

@@ -13,7 +13,7 @@ from typing import TextIO
 from . import config as config_mod
 from . import db as db_mod
 from .chunker import sections
-from .reader import ReadError, locate, read_note
+from .reader import ReadError, locate, match_sections, read_note
 
 MAX_LOG_BYTES = 1_000_000
 LOG_PATH = Path("~/.local/state/anchorhold/cron.log").expanduser()
@@ -50,7 +50,10 @@ def main(argv: list[str] | None = None) -> int:
     p_get.add_argument("path", help="vault-relative path (unique suffix ok)")
     p_get.add_argument(
         "--heading",
-        help="only the section whose heading path contains this, plus any text above the first heading",
+        help=(
+            "only the section whose heading or heading path equals this, with its subsections, "
+            "or else every section whose heading path contains it, plus any text above the first heading"
+        ),
     )
     p_get.add_argument("--vault", help="read from this vault when the path matches in several")
     p_get.add_argument("--json", action="store_true")
@@ -209,9 +212,8 @@ def _cmd_get(conn, cfg, args) -> int:
         return 1
 
     if args.json:
-        needle = (args.heading or "").lower()
         raw = file.read_text(encoding="utf-8")
-        matched = [s for s in sections(raw) if not s[0] or needle in s[0].lower()]
+        matched = match_sections(raw, args.heading) if args.heading else sections(raw)
         print(
             json.dumps(
                 {

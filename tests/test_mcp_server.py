@@ -442,3 +442,126 @@ def test_tools_report_rebuild_error(config, monkeypatch: pytest.MonkeyPatch):
     # then
     assert refused == ["rebuilding index: sqlite-vec did not load"] * 4
     assert json.loads(fixed)["vault"] == str(config.vaults[0].path)
+
+
+@pytest.fixture
+def long_note(indexed, vault: Path, embedder, conn, config) -> str:
+    body = "".join(f"# Chapter {i}\n\n" + "word " * 2000 + "\n\n" for i in range(8))
+    (vault / "long.md").write_text(f"intro\n\n{body}", encoding="utf-8")
+    indexer.run(conn, config, embedder=embedder)
+    return "long.md"
+
+
+@pytest.mark.parametrize(
+    "part, label, has_list",
+    [
+        (1, "part 1 of 3", True),
+        (3, "part 3 of 3", False),
+    ],
+)
+def test_anchorhold_get_note_parts(long_note: str, part: int, label: str, has_list: bool):
+    # when
+    got = mcp_server.anchorhold_get_note(long_note, part=part)
+
+    # then
+    assert got.splitlines()[1].startswith(label)
+    assert ("above the first heading: intro" in got) is not has_list
+    assert ("- Chapter 7" in got) is has_list
+    assert len(got) < 41_000
+
+
+def test_anchorhold_get_note_parts_order(long_note: str):
+    # when
+    got = mcp_server.anchorhold_get_note(long_note)
+
+    # then
+    assert got.index("- Chapter 0") < got.index("intro\n\n# Chapter 0")
+
+
+@pytest.mark.parametrize(
+    "path, part, want",
+    [
+        ("long.md", 9, "no part 9, this note has 3"),
+        ("plain.md", 2, "no part 2, this note has 1"),
+        ("plain.md", 0, "no part 0, this note has 1"),
+    ],
+)
+def test_anchorhold_get_note_missing_part(long_note: str, path: str, part: int, want: str):
+    # when
+    got = mcp_server.anchorhold_get_note(path, part=part)
+
+    # then
+    assert got == want
+
+
+def test_anchorhold_get_note_section_cap(indexed, vault: Path, embedder, conn, config):
+    # given
+    body = "".join(f"# Heading {i}\n\n" + "word " * 100 + "\n\n" for i in range(150))
+    (vault / "many.md").write_text(body, encoding="utf-8")
+    indexer.run(conn, config, embedder=embedder)
+
+    # when
+    got = mcp_server.anchorhold_get_note("many.md")
+
+    # then
+    assert "- Heading 99\n" in got
+    assert "- Heading 100\n" not in got
+    assert "and 50 more" in got
+
+
+def test_anchorhold_get_note_parts_keep_marker(indexed, vault: Path, embedder, conn, config, vm_marker: str):
+    # given
+    body = "".join(f"# Step {i}\n\n" + "word " * 2000 + "\n\n" for i in range(8))
+    (vault / "vm-long.md").write_text(f"{vm_marker}\n\n{body}", encoding="utf-8")
+    indexer.run(conn, config, embedder=embedder)
+
+    # when
+    got = [mcp_server.anchorhold_get_note("vm-long.md", part=n) for n in (1, 2, 3)]
+
+    # then
+    assert vm_marker in got[0]
+    assert all(f"above the first heading: {vm_marker}" in reply.splitlines()[:4] for reply in got[1:])
+
+
+def test_anchorhold_get_note_long_section(indexed, vault: Path, embedder, conn, config):
+    # given
+    big = "".join("word " * 2000 + "\n\n" for _ in range(6))
+    (vault / "big.md").write_text(f"intro\n\n# Small\n\nsmall body\n\n# Big\n\n{big}", encoding="utf-8")
+    indexer.run(conn, config, embedder=embedder)
+
+    # when
+    first = mcp_server.anchorhold_get_note("big.md", "Big")
+    second = mcp_server.anchorhold_get_note("big.md", "Big", part=2)
+
+    # then
+    assert first.splitlines()[1].startswith("part 1 of 2")
+    assert "intro\n\n# Big" in first
+    assert second.splitlines()[1] == "part 2 of 2"
+    assert "small body" not in first + second
+
+
+def test_anchorhold_get_note_parts_without_headings(indexed, vault: Path, embedder, conn, config):
+    # given
+    (vault / "flat.md").write_text("x" * 100_000, encoding="utf-8")
+    indexer.run(conn, config, embedder=embedder)
+
+    # when
+    got = mcp_server.anchorhold_get_note("flat.md")
+
+    # then
+    assert got.splitlines()[1].startswith("part 1 of 3")
+    assert "sections" not in got
+
+
+def test_anchorhold_get_note_parts_start_with_heading(indexed, vault: Path, embedder, conn, config):
+    # given
+    body = "".join(f"# Step {i}\n\n" + "word " * 2000 + "\n\n" for i in range(8))
+    (vault / "headed.md").write_text(body, encoding="utf-8")
+    indexer.run(conn, config, embedder=embedder)
+
+    # when
+    got = mcp_server.anchorhold_get_note("headed.md", part=2)
+
+    # then
+    assert got.splitlines()[1].startswith("part 2 of 3")
+    assert "above the first heading" not in got

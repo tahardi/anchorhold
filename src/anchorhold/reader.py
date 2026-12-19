@@ -33,13 +33,25 @@ def read_note(file: Path, heading: str | None = None) -> str | None:
     if not heading:
         return text
 
-    needle = heading.lower()
+    matched = match_sections(text, heading)
+    if matched is None:
+        return None
     lines = text.splitlines()
+    return "\n".join("\n".join(lines[start - 1 : end]) for _, _, start, end, _ in matched)
+
+
+def match_sections(text: str, heading: str) -> list[tuple[str, int, int, int, str]] | None:
+    needle = heading.lower()
     found = sections(text)
-    matched = [(start, end) for title, _, start, end, _ in found if title and needle in title.lower()]
+    paths = [title.lower() for title, *_ in found if title]
+    exact = [path for path in paths if needle in (path, path.rsplit(" > ", 1)[-1])]
+    matched = [s for s in found if s[0] and _matches(s[0].lower(), needle, exact)]
     if not matched:
         return None
+    return [s for s in found if not s[0]] + matched
 
-    leading = [(start, end) for title, _, start, end, _ in found if not title]
-    spans = leading + matched
-    return "\n".join("\n".join(lines[start - 1 : end]) for start, end in spans)
+
+def _matches(path: str, needle: str, exact: list[str]) -> bool:
+    if exact:
+        return any(path == e or path.startswith(f"{e} > ") for e in exact)
+    return needle in path

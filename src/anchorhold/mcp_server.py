@@ -15,6 +15,7 @@ from . import config as config_mod
 from . import db as db_mod
 from . import recall_log
 from .embedder import Embedder
+from .note_parts import leading_line, section_list, split_parts
 from .reader import ReadError, locate, read_note
 from .recall import Recall
 
@@ -74,13 +75,22 @@ def anchorhold_search(
 
 
 @mcp.tool()
-def anchorhold_get_note(path: str, heading: str | None = None, vault: str | None = None) -> str:
+def anchorhold_get_note(
+    path: str,
+    heading: str | None = None,
+    vault: str | None = None,
+    part: int = 1,
+) -> str:
     """Fetch full text of one note by vault-relative path (unique suffix ok).
 
     Pass vault when the path matches notes in several vaults. Pass heading
-    to fetch only the section whose heading path contains it, plus any text
-    above the note's first heading. A tags: line follows the header when the
-    note has tags.
+    to fetch only the section whose heading or heading path equals it (any
+    case), with its subsections and any text above the note's first heading;
+    when none equals it, every section whose heading path contains it. A tags:
+    line follows the header when the note has tags. A long note or section
+    comes in parts: the reply says "part N of M", part 1 lists the sections,
+    later parts repeat the first line above the first heading, and part=N
+    fetches part N.
     """
     try:
         cfg, conn = _open()
@@ -99,12 +109,25 @@ def anchorhold_get_note(path: str, heading: str | None = None, vault: str | None
     if text is None:
         return f"no section matching heading: {heading}"
 
+    parts = split_parts(text)
+    if not 1 <= part <= len(parts):
+        return f"no part {part}, this note has {len(parts)}"
+
     header = f"# {row['title']}  ({row['vault']}:{row['path']})"
     tags = json.loads(row["tags"])
     if tags:
         header += f"\ntags: {', '.join(tags)}"
+    if len(parts) > 1:
+        header += f"\npart {part} of {len(parts)}"
+        if part < len(parts):
+            header += f", pass part={part + 1} for the next"
+        listed = section_list(text)
+        if part == 1 and listed:
+            header += f"\nsections (pass heading to read one):\n{listed}"
+        if part > 1 and leading_line(text):
+            header += f"\nabove the first heading: {leading_line(text)}"
 
-    return f"{header}\n{text}"
+    return f"{header}\n{parts[part - 1]}"
 
 
 @mcp.tool()

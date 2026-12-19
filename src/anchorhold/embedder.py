@@ -33,7 +33,7 @@ class Embedder:
     def _load(self):
         with self._loading:
             if self._model is None:
-                from fastembed import TextEmbedding  # deferred: ~1-2s import + init
+                from fastembed import TextEmbedding
 
                 self._model = TextEmbedding(model_name=MODEL_NAME, cache_dir=cache_dir())
         return self._model

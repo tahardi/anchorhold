@@ -59,6 +59,7 @@ def test_recall_limits(make_index, embedder):
     assert len(found.context) <= 1_500
     assert similarities == sorted(similarities, reverse=True)
     assert all(f"personal:{hit.path} > {hit.heading}" in found.context for hit in found.hits)
+    assert found.context.count("…") == 3
 
 
 @pytest.mark.parametrize(
@@ -85,14 +86,15 @@ def test_recall_threshold(make_index, embedder, min_similarity: float, want_path
 
 def test_recall_vaults(make_index, embedder):
     # given
-    notes = {"personal": {"cats.md": CATS}, "work": {"tomatoes.md": TOMATO}}
+    weaker = "# Garden\n\nprune tomato plants and water the beans and the peas and the herbs\n"
+    notes = {"personal": {"garden.md": weaker, "cats.md": CATS}, "work": {"tomatoes.md": TOMATO}}
     config, conn = make_index(notes, no_recall=("work",))
 
     # when
     found = Recall(config, embedder).find(conn, PROMPT, "session-1")
 
     # then
-    assert found is None
+    assert [(hit.vault, hit.path) for hit in found.hits] == [("personal", "garden.md")]
 
 
 def test_recall_once_per_session(make_index, embedder):
@@ -112,6 +114,26 @@ def test_recall_once_per_session(make_index, embedder):
     assert repeated is None
     assert other is not None
     assert after_reset is not None
+
+
+def test_recall_once_per_section(make_index, embedder):
+    # given
+    long_section = "# Tomatoes\n\n" + "prune tomato plants and keep the soil moist. " * 40
+    bikes = "# Bikes\n\noil the bike chain every month\n"
+    config, conn = make_index({"personal": {"tomatoes.md": long_section, "bikes.md": bikes}})
+    recall = Recall(config, embedder)
+    chunks = conn.execute(
+        "SELECT count(*) FROM chunks c JOIN notes n ON n.id = c.note_id WHERE n.path = ?", ("tomatoes.md",)
+    )
+
+    # when
+    tomatoes = recall.find(conn, PROMPT, "session-1")
+    bike = recall.find(conn, "how often should I oil the bike chain", "session-1")
+
+    # then
+    assert chunks.fetchone()[0] > 1
+    assert [hit.path for hit in tomatoes.hits] == ["tomatoes.md"]
+    assert [hit.path for hit in bike.hits] == ["bikes.md"]
 
 
 def test_recall_format(make_index, embedder, vm_marker: str):

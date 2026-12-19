@@ -63,7 +63,7 @@ def test_write_appends(tmp_path: Path):
 def test_write_failure(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
     # given
     folder = tmp_path / "not-a-folder"
-    folder.write_text("", encoding="utf-8")
+    folder.write_text("", encoding="utf-8", newline="")
 
     # when
     recall_log.write("session-1", HITS, folder=folder)
@@ -87,7 +87,7 @@ def test_prune(tmp_path: Path):
         "cron.log": True,
     }
     for name in names:
-        (tmp_path / name).write_text("", encoding="utf-8")
+        (tmp_path / name).write_text("", encoding="utf-8", newline="")
 
     # when
     recall_log.prune(folder=tmp_path, today=today)
@@ -96,13 +96,25 @@ def test_prune(tmp_path: Path):
     assert {name: (tmp_path / name).exists() for name in names} == names
 
 
+def test_prune_missing_folder(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    # given
+    folder = tmp_path / "missing"
+
+    # when
+    recall_log.prune(folder=folder, today=date(2026, 12, 19))
+
+    # then
+    assert capsys.readouterr().err == ""
+    assert not folder.exists()
+
+
 def test_prune_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
     # given
     today = date(2026, 12, 19)
     old = tmp_path / f"recall-{today - timedelta(days=40)}.jsonl"
     older = tmp_path / f"recall-{today - timedelta(days=50)}.jsonl"
-    old.write_text("", encoding="utf-8")
-    older.write_text("", encoding="utf-8")
+    old.write_text("", encoding="utf-8", newline="")
+    older.write_text("", encoding="utf-8", newline="")
 
     def refuse(self, missing_ok=False):
         raise PermissionError("file in use")

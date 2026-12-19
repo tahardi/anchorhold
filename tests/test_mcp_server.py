@@ -251,11 +251,18 @@ def test_anchorhold_recall_match(recall_server, notice: bool):
     assert "[personal:tomatoes.md > Tomatoes]\nprune tomato plants" in reply["additionalContext"]
     assert got.get("systemMessage") == ("anchorhold: added tomatoes.md > Tomatoes" if notice else None)
     logs = list(recall_log.LOG_DIR.glob("recall-*.jsonl"))
+    assert len(logs) == 1
     lines = [json.loads(line) for line in logs[0].read_text(encoding="utf-8").splitlines()]
     assert [(line["session_id"], line["path"], line["heading"]) for line in lines] == [
         ("session-1", "tomatoes.md", "Tomatoes")
     ]
     assert "tomato plants" not in logs[0].read_text(encoding="utf-8")
+
+
+def _reset(session_id: str = "session-1") -> dict:
+    got = asyncio.run(mcp_server.mcp.call_tool("anchorhold_recall_reset", {"session_id": session_id}))
+    assert [c.type for c in got] == ["text"]
+    return json.loads(got[0].text)
 
 
 def test_anchorhold_recall_reset(recall_server):
@@ -264,14 +271,25 @@ def test_anchorhold_recall_reset(recall_server):
     repeated = _recall(PROMPT)
 
     # when
-    got = asyncio.run(mcp_server.mcp.call_tool("anchorhold_recall_reset", {"session_id": "session-1"}))
+    reset = _reset()
+    after_reset = _recall(PROMPT)
 
     # then
-    assert [c.type for c in got] == ["text"]
-    assert json.loads(got[0].text) == {}
+    assert reset == {}
     assert "hookSpecificOutput" in first
     assert repeated == {}
-    assert "hookSpecificOutput" in _recall(PROMPT)
+    assert "hookSpecificOutput" in after_reset
+
+
+def test_anchorhold_recall_reset_before_recall(monkeypatch: pytest.MonkeyPatch):
+    # given
+    monkeypatch.setattr(mcp_server, "_recall", None)
+
+    # when
+    got = _reset()
+
+    # then
+    assert got == {}
 
 
 def test_main_prunes_recall_logs(monkeypatch: pytest.MonkeyPatch):

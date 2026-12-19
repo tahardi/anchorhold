@@ -12,6 +12,8 @@ LONG = "garden " * 20_000
     [
         pytest.param("/card ANCR-3", None, id="command-with-one-word"),
         pytest.param("yes please", None, id="two-words"),
+        pytest.param("prune tomato plants", "prune tomato plants", id="three-words"),
+        pytest.param("/review\nthe survival analysis notes", "the survival analysis notes", id="command-then-newline"),
         pytest.param("/review the survival analysis notes", "the survival analysis notes", id="command-name-dropped"),
         pytest.param("/plugin:review the survival analysis notes", "the survival analysis notes", id="plugin-command"),
         pytest.param(

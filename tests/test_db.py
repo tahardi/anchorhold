@@ -2,6 +2,7 @@ import sqlite3
 from contextlib import closing
 
 import pytest
+import sqlite_vec
 
 from anchorhold import db, indexer
 
@@ -55,9 +56,40 @@ CREATE TABLE notes(
   aliases TEXT NOT NULL DEFAULT '[]',
   indexed_at REAL NOT NULL
 );
+CREATE TABLE chunks(
+  id INTEGER PRIMARY KEY,
+  note_id INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL,
+  heading_path TEXT NOT NULL DEFAULT '',
+  level INTEGER NOT NULL DEFAULT 0,
+  start_line INTEGER,
+  end_line INTEGER,
+  text TEXT NOT NULL,
+  token_estimate INTEGER NOT NULL,
+  note_title TEXT NOT NULL,
+  tags_text TEXT NOT NULL DEFAULT ''
+);
+CREATE VIRTUAL TABLE chunks_fts USING fts5(
+  text, heading_path, note_title, tags_text,
+  content='chunks', content_rowid='id',
+  tokenize='porter unicode61'
+);
+CREATE VIRTUAL TABLE chunks_vec USING vec0(embedding float[384] distance_metric=cosine);
 INSERT INTO meta(key, value) VALUES('schema_version', '1');
 INSERT INTO notes(path, title, mtime, size, content_hash, indexed_at) VALUES('old.md', 'Old', 0, 0, 'x', 0);
+INSERT INTO chunks(note_id, seq, text, token_estimate, note_title) VALUES(1, 0, 'stale lighthouse text', 4, 'Old');
+INSERT INTO chunks_fts(rowid, text, heading_path, note_title, tags_text)
+  VALUES(1, 'stale lighthouse text', '', 'Old', '');
 """
+
+
+def _make_v1(path) -> None:
+    with closing(sqlite3.connect(path)) as old:
+        old.enable_load_extension(True)
+        sqlite_vec.load(old)
+        old.executescript(V1_DDL)
+        old.execute("INSERT INTO chunks_vec(rowid, embedding) VALUES(1, ?)", (db.serialize_f32([0.1] * 384),))
+        old.commit()
 
 
 def _add_note(conn, path: str) -> None:
@@ -79,17 +111,39 @@ def _add_note(conn, path: str) -> None:
 def test_connect_rebuilds_old_schema(tmp_path):
     # given
     path = tmp_path / "index.db"
-    with closing(sqlite3.connect(path)) as old:
-        old.executescript(V1_DDL)
+    _make_v1(path)
 
     # when
     with closing(db.connect(path)) as conn:
         version = db.get_meta(conn, "schema_version")
-        notes = conn.execute("SELECT COUNT(*) c FROM notes").fetchone()["c"]
+        info = db.status(conn)
+        stale = db.fts_search(conn, "lighthouse", 5)
         columns = {r["name"] for r in conn.execute("PRAGMA table_info(notes)")}
         _add_note(conn, "new.md")
     with closing(db.connect(path)) as conn:
         kept = [r["path"] for r in conn.execute("SELECT path FROM notes")]
 
     # then
-    assert (version, notes, "vault" in columns, kept) == ("2", 0, True, ["new.md"])
+    assert (version, info["notes"], info["chunks"], info["embedded_chunks"], stale) == ("2", 0, 0, 0, [])
+    assert "vault" in columns
+    assert kept == ["new.md"]
+
+
+def test_connect_refuses_rebuild_without_vec(monkeypatch: pytest.MonkeyPatch, tmp_path):
+    # given
+    path = tmp_path / "index.db"
+    _make_v1(path)
+
+    def fail(conn):
+        raise sqlite3.OperationalError("loading sqlite-vec: not available")
+
+    monkeypatch.setattr(sqlite_vec, "load", fail)
+
+    # when
+    with pytest.raises(db.RebuildError, match="^rebuilding index: ") as caught:
+        db.connect(path)
+
+    # then
+    assert "sqlite-vec" in str(caught.value)
+    with closing(sqlite3.connect(path)) as old:
+        assert old.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == ("1",)

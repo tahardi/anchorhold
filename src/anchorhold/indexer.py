@@ -1,9 +1,11 @@
 """Incremental vault indexing.
 
-Diff strategy: skip notes whose mtime+size match the DB; re-hash the rest
-(hash-equal means only the mtime is refreshed); changed notes are re-chunked
-and re-embedded in one transaction each; DB paths absent from disk are
-deleted outright. Embedding failures degrade to FTS-only indexing.
+Each configured vault is indexed in turn. Diff strategy: skip notes whose
+mtime+size match the DB; re-hash the rest (hash-equal means only the mtime is
+refreshed); changed notes are re-chunked and re-embedded in one transaction
+each; paths absent from a vault that still has files are deleted. A missing or
+emptied vault keeps its notes, and a vault dropped from the config loses them.
+Embedding failures degrade to FTS-only indexing.
 """
 
 from __future__ import annotations
@@ -11,7 +13,7 @@ from __future__ import annotations
 import sys
 import time
 from dataclasses import dataclass, field
-from sqlite3 import Connection
+from sqlite3 import Connection, Row
 
 from . import chunker, db, vault
 from .config import Config
@@ -43,7 +45,7 @@ def run(
 ) -> IndexStats:
     stats = IndexStats()
     if not config.vaults:
-        stats.warnings.append("no vaults configured; nothing to index")
+        stats.warnings.append("indexing: no vaults configured; nothing to index")
         return stats
 
     embedder = embedder or Embedder()
@@ -66,7 +68,7 @@ def run(
     if db.has_vec(conn) and pending_embed:
         try:
             _embed_pending(conn, embedder, pending_embed, stats)
-        except Exception as e:  # model download/init failure: FTS keeps working
+        except Exception as e:
             stats.warnings.append(f"embedding skipped ({type(e).__name__}: {e}); keyword search still fresh")
     elif not db.has_vec(conn):
         stats.warnings.append("sqlite-vec unavailable; semantic search disabled")
@@ -163,7 +165,7 @@ def _index_vault(
             stats.deleted += 1
 
 
-def _unavailable(vault_config: VaultConfig, problem: str, existing: dict) -> str:
+def _unavailable(vault_config: VaultConfig, problem: str, existing: dict[str, Row]) -> str:
     if existing:
         return f"indexing {vault_config.name}: {problem}; keeping its {len(existing)} notes"
     return f"indexing {vault_config.name}: {problem}; its notes return when the folder does"

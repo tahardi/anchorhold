@@ -381,7 +381,7 @@ def test_main_reports_config_error(
     assert capsys.readouterr().err.startswith(f"reading config: {bad_config}: vault name 'My Notes'")
 
 
-def test_get_without_private_vault(
+def test_get_unconfigured_vault(
     conn,
     config,
     embedder,
@@ -406,4 +406,4 @@ def test_get_without_private_vault(
 
     # then
     assert code == 1
-    assert capsys.readouterr().err == "reading note: no private vault configured\n"
+    assert capsys.readouterr().err == "reading note: no vault named: personal\n"

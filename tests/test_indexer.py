@@ -105,7 +105,7 @@ def test_run_without_vaults(conn, config, embedder):
 
     # then
     assert not stats.changed
-    assert stats.warnings == ["no vaults configured; nothing to index"]
+    assert stats.warnings == ["indexing: no vaults configured; nothing to index"]
     assert db_mod.status(conn)["notes"] == 7
 
 
@@ -115,9 +115,12 @@ def _notes(conn) -> list[tuple[str, str]]:
 
 def test_run_indexes_every_vault(conn, shared_config, embedder):
     # when
-    indexer.run(conn, shared_config, embedder=embedder)
+    first = indexer.run(conn, shared_config, embedder=embedder)
+    second = indexer.run(conn, shared_config, embedder=embedder)
 
     # then
+    assert (first.added, first.embedded) == (3, 3)
+    assert (second.added, second.updated, second.unchanged) == (0, 0, 3)
     rows = conn.execute(
         "SELECT n.vault, c.text FROM chunks c JOIN notes n ON n.id = c.note_id WHERE n.path = 'ideas.md'"
     ).fetchall()
@@ -185,14 +188,21 @@ def test_run_full_warns_about_missing_vault(conn, shared_config, embedder):
     assert warnings and "return when the folder does" in warnings[0]
 
 
-def test_run_reports_deleted_files(conn, shared_config, embedder):
+@pytest.mark.parametrize(
+    "deleted, remaining",
+    [
+        pytest.param("plans.md", [("personal", "ideas.md"), ("shared", "ideas.md")], id="unique-name"),
+        pytest.param("ideas.md", [("personal", "ideas.md"), ("shared", "plans.md")], id="name-in-both-vaults"),
+    ],
+)
+def test_run_reports_deleted_files(conn, shared_config, embedder, deleted, remaining):
     # given
     indexer.run(conn, shared_config, embedder=embedder)
-    (shared_config.vault("shared").path / "plans.md").unlink()
+    (shared_config.vault("shared").path / deleted).unlink()
 
     # when
     stats = indexer.run(conn, shared_config, embedder=embedder)
 
     # then
-    assert _notes(conn) == [("personal", "ideas.md"), ("shared", "ideas.md")]
+    assert _notes(conn) == remaining
     assert stats.deleted == 1

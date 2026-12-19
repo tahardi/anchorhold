@@ -12,6 +12,7 @@ import os
 import re
 import sqlite3
 import struct
+from collections.abc import Iterator
 from pathlib import Path
 
 SCHEMA_VERSION = "2"
@@ -79,6 +80,10 @@ CREATE VIRTUAL TABLE IF NOT EXISTS chunks_vec USING vec0(
 """
 
 
+class RebuildError(RuntimeError):
+    pass
+
+
 class Connection(sqlite3.Connection):
     """sqlite3.Connection that can carry the vec-availability flag."""
 
@@ -129,7 +134,7 @@ def _stored_version(conn: sqlite3.Connection) -> str | None:
     return get_meta(conn, "schema_version")
 
 
-def _statements(script: str):
+def _statements(script: str) -> Iterator[str]:
     statement = ""
     for line in script.splitlines(keepends=True):
         statement += line
@@ -139,8 +144,10 @@ def _statements(script: str):
 
 
 def _drop_tables(conn: sqlite3.Connection) -> None:
-    tables = ["chunks_vec"] if conn.has_vec_ext else []
-    for table in [*tables, "chunks_fts", "chunks", "notes", "meta"]:
+    has_vec_table = conn.execute("SELECT 1 FROM sqlite_master WHERE name='chunks_vec'").fetchone()
+    if has_vec_table and not conn.has_vec_ext:
+        raise RebuildError("rebuilding index: sqlite-vec did not load, so the old vector table cannot be dropped")
+    for table in ["chunks_vec", "chunks_fts", "chunks", "notes", "meta"]:
         conn.execute(f"DROP TABLE IF EXISTS {table}")
 
 

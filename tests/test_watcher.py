@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import shutil
+import sqlite3
+import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -11,6 +13,7 @@ from anchorhold import db as db_mod
 from anchorhold import indexer
 from anchorhold import watcher as watcher_mod
 from anchorhold.config import Config
+from anchorhold.index_lock import index_lock
 from anchorhold.watcher import Watcher
 
 FAST = {"quiet": 0.1, "longest": 1.0, "retry": 0.1}
@@ -92,6 +95,12 @@ def _rename(vault: Path) -> tuple[str, str | None]:
     return "renamed.md", None
 
 
+def _move_into_place(vault: Path) -> tuple[str, str | None]:
+    _write(vault / ".heron.md.tmp", "# Heron\n\nsaved under a temporary name\n")
+    (vault / ".heron.md.tmp").rename(vault / "heron.md")
+    return "heron.md", "saved under a temporary name"
+
+
 def _delete(vault: Path) -> tuple[str, str | None]:
     (vault / "recipes.md").unlink()
     return "recipes.md", None
@@ -103,6 +112,7 @@ def _delete(vault: Path) -> tuple[str, str | None]:
         pytest.param(_create, None, id="create"),
         pytest.param(_edit, None, id="edit"),
         pytest.param(_rename, "recipes.md", id="rename"),
+        pytest.param(_move_into_place, None, id="move-into-place"),
         pytest.param(_delete, "recipes.md", id="delete"),
     ],
 )
@@ -122,8 +132,9 @@ def test_Watcher_indexes_changes(config: Config, vault: Path, watchers, change, 
         assert gone is None or gone not in _paths(config)
 
 
-def test_Watcher_ignores_hidden_folders(config: Config, vault: Path, watchers):
+def test_Watcher_ignores_skipped_folders(config: Config, vault: Path, watchers):
     # given
+    config.exclude.append("drafts")
     w = watchers()
     assert _wait(lambda: w.runs >= 1)
     runs = w.runs
@@ -131,6 +142,7 @@ def test_Watcher_ignores_hidden_folders(config: Config, vault: Path, watchers):
     # when
     _write(vault / ".obsidian" / "workspace.json", "{}")
     _write(vault / ".sync" / "state.md", "# State\n")
+    _write(vault / "drafts" / "idea.md", "# Idea\n")
     time.sleep(1.0)
 
     # then
@@ -155,17 +167,62 @@ def test_Watcher_one_at_a_time(watchers):
 
 def test_Watcher_survives_missing_vault(config: Config, vault: Path, watchers):
     # given
-    w = watchers(rescan=0.5)
+    w = watchers(rescan=3.0)
     assert _wait(lambda: w.runs >= 1)
-
-    # when
     shutil.rmtree(vault)
     time.sleep(1.0)
     _write(vault / "returned.md", "# Returned\n\nthe folder came back\n")
+    assert _wait(lambda: "returned.md" in _paths(config))
+
+    # when
+    _write(vault / "after.md", "# After\n\nwritten once the folder is watched again\n")
 
     # then
-    assert _wait(lambda: "returned.md" in _paths(config))
+    assert _wait(lambda: "after.md" in _paths(config), seconds=2.0)
     assert w.watching
+
+
+def test_Watcher_waits_for_index_run(config: Config, vault: Path, watchers):
+    # given
+    w = watchers()
+    assert _wait(lambda: w.runs >= 1)
+
+    # when
+    with index_lock(config.db):
+        _write(vault / "queued.md", "# Queued\n\nwritten during another index run\n")
+        time.sleep(1.0)
+        during = _paths(config)
+
+    # then
+    assert "queued.md" not in during
+    assert _wait(lambda: "queued.md" in _paths(config))
+
+
+def test_Watcher_survives_start_error(
+    config: Config,
+    watchers,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    # given
+    connect = db_mod.connect
+    failed: list[bool] = []
+
+    def flaky(path):
+        if threading.current_thread().name == "anchorhold-watcher" and not failed:
+            failed.append(True)
+            raise sqlite3.OperationalError("database is locked")
+        return connect(path)
+
+    monkeypatch.setattr(db_mod, "connect", flaky)
+
+    # when
+    w = watchers()
+
+    # then
+    assert _wait(lambda: "recipes.md" in _paths(config))
+    assert w.watching
+    assert "watching: OperationalError: database is locked" in capsys.readouterr().err
 
 
 class _BrokenObserver:
@@ -187,7 +244,12 @@ def test_Watcher_falls_back(config: Config, vault: Path, watchers, monkeypatch: 
     conn = db_mod.connect(config.db)
     warnings = db_mod.status(conn)["warnings"]
     conn.close()
+    w.stop()
+    conn = db_mod.connect(config.db)
+    after = db_mod.status(conn)["warnings"]
+    conn.close()
     assert any(w.startswith("watching:") and "inotify watch limit reached" in w for w in warnings), warnings
+    assert not any(w.startswith("watching") for w in after), after
 
 
 def test_Watcher_survives_index_error(

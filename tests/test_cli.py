@@ -16,7 +16,7 @@ from anchorhold import config as config_mod
 from anchorhold import db as db_mod
 from anchorhold.index_lock import index_lock
 from anchorhold.indexer import IndexStats
-from anchorhold.watcher import lock_path
+from anchorhold.watch_lock import lock_path
 
 
 @pytest.mark.parametrize(

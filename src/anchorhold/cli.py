@@ -15,7 +15,7 @@ from . import db as db_mod
 from .chunker import sections
 from .index_lock import IndexBusyError
 from .reader import ReadError, locate, match_sections, read_note
-from .watcher import is_watching
+from .watch_lock import is_watching
 
 MAX_LOG_BYTES = 1_000_000
 WAIT_NOTICE_SECONDS = 1.0

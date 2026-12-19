@@ -20,7 +20,8 @@ from .note_parts import leading_line, section_list, split_parts
 from .reader import ReadError, locate, read_note
 from .recall import Found, Recall
 from .recall_query import first_sentence
-from .watcher import Watcher, is_watching
+from .watch_lock import is_watching
+from .watcher import Watcher
 
 INSTRUCTIONS = """\
 Anchorhold searches, reads, and saves the user's Obsidian notes through a local index of one or more vaults.

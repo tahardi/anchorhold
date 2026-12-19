@@ -12,9 +12,9 @@ from filelock import FileLock
 from anchorhold import cli, indexer, mcp_server, recall_log
 from anchorhold import config as config_mod
 from anchorhold import db as db_mod
-from anchorhold import watcher as watcher_mod
 from anchorhold.index_lock import index_lock
 from anchorhold.vault_config import VaultConfig
+from anchorhold.watch_lock import lock_path
 
 
 @pytest.fixture
@@ -494,7 +494,7 @@ def test_status_watching(conn, config, monkeypatch: pytest.MonkeyPatch, held: bo
     # given
     monkeypatch.setattr(mcp_server, "_cfg", config)
     monkeypatch.setattr(mcp_server, "_conn", conn)
-    lock = FileLock(watcher_mod.lock_path(config.db))
+    lock = FileLock(lock_path(config.db))
     if held:
         lock.acquire()
 

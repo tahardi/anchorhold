@@ -4,6 +4,7 @@ import sqlite3
 import sys
 import threading
 import time
+from functools import partial
 from pathlib import Path
 
 from filelock import FileLock, Timeout
@@ -17,24 +18,9 @@ from .debounce import Debounce
 from .embedder import Embedder
 from .index_lock import IndexBusyError
 from .vault_config import VaultConfig
+from .watch_lock import lock_path
 
 CHANGES = {"created", "modified", "deleted", "moved"}
-
-
-def lock_path(db_path: Path) -> Path:
-    return db_path.parent / "watching.lock"
-
-
-def is_watching(db_path: Path) -> bool:
-    path = lock_path(db_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    lock = FileLock(path, timeout=0)
-    try:
-        lock.acquire()
-    except Timeout:
-        return True
-    lock.release()
-    return False
 
 
 class Watcher:
@@ -94,9 +80,12 @@ class Watcher:
     def _run(self) -> None:
         lock = FileLock(lock_path(self.config.db), timeout=0)
         lock_path(self.config.db).parent.mkdir(parents=True, exist_ok=True)
-        while not self._take(lock):
-            if self._stopping.wait(self.retry):
-                return
+        while not self._stopping.is_set():
+            if self._take(lock):
+                self._serve(lock)
+            self._stopping.wait(self.retry)
+
+    def _serve(self, lock: FileLock) -> None:
         self.watching = True
         conn = None
         try:
@@ -111,7 +100,7 @@ class Watcher:
                 elif self._due(now):
                     self._index(conn)
         except Exception as e:
-            print(f"watching: {type(e).__name__}: {e}", file=sys.stderr)
+            print(f"watching: {type(e).__name__}: {e}; trying again in {self.retry:g} seconds", file=sys.stderr)
         finally:
             self._unwatch(conn)
             self.watching = False
@@ -150,7 +139,7 @@ class Watcher:
                 observer.start()
                 self._observer = observer
             except Exception as e:
-                problems.append(f"watching: {e}; changes are found by the regular rescan instead")
+                problems.append(f"watching: {e}; {self._fallback()}")
         if self._observer is not None:
             for vault in self.config.vaults:
                 problem = self._rewatch(vault)
@@ -174,18 +163,22 @@ class Watcher:
         self._gone.discard(vault.name)
         if vault.name in self._watches or not vault.path.is_dir():
             return None
-        handler = _Handler(self, vault)
+        handler = FileSystemEventHandler()
+        handler.on_any_event = partial(self.changed, vault)
         try:
             self._watches[vault.name] = self._observer.schedule(handler, str(vault.path), recursive=True)
         except Exception as e:
-            return f"watching {vault.name}: {e}; changes are found by the regular rescan instead"
+            return f"watching {vault.name}: {e}; {self._fallback()}"
         return None
+
+    def _fallback(self) -> str:
+        return f"changes are picked up every {self.rescan / 60:g} minutes instead"
 
     def _unschedule(self, watch: ObservedWatch) -> None:
         try:
             self._observer.unschedule(watch)
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"unwatching {watch.path}: {type(e).__name__}: {e}", file=sys.stderr)
 
     def _unwatch(self, conn: db.Connection | None) -> None:
         if self._observer is not None:
@@ -196,12 +189,3 @@ class Watcher:
         if conn is not None:
             self._warn(conn, "")
             conn.close()
-
-
-class _Handler(FileSystemEventHandler):
-    def __init__(self, watcher: Watcher, vault: VaultConfig) -> None:
-        self.watcher = watcher
-        self.vault = vault
-
-    def on_any_event(self, event: FileSystemEvent) -> None:
-        self.watcher.changed(self.vault, event)

@@ -187,6 +187,44 @@ def test_recall_notice(make_index, embedder, notes: dict, no_recall: tuple[str, 
     assert found.notice == want
 
 
+@pytest.mark.parametrize(
+    "agent_type, want",
+    [
+        pytest.param("Explore", "anchorhold: added to agent (Explore) tomatoes.md > Tomatoes", id="named-agent"),
+        pytest.param("", "anchorhold: added to agent (general-purpose) tomatoes.md > Tomatoes", id="empty-type"),
+    ],
+)
+def test_recall_agent(make_index, embedder, agent_type: str, want: str):
+    # given
+    config, conn = make_index({"personal": {"tomatoes.md": TOMATO}})
+
+    # when
+    found = Recall(config, embedder).find(conn, PROMPT, "s1", agent=agent_type)
+
+    # then
+    assert [hit.path for hit in found.hits] == ["tomatoes.md"]
+    assert found.notice == want
+
+
+def test_recall_agent_fresh(make_index, embedder):
+    # given
+    config, conn = make_index({"personal": {"tomatoes.md": TOMATO}})
+    typed_first = Recall(config, embedder)
+    agent_first = Recall(config, embedder)
+
+    # when
+    typed = typed_first.find(conn, PROMPT, "s1")
+    agent_after_typed = typed_first.find(conn, PROMPT, "s1", agent="Explore")
+    agent = agent_first.find(conn, PROMPT, "s1", agent="Explore")
+    typed_after_agent = agent_first.find(conn, PROMPT, "s1")
+
+    # then
+    assert [hit.path for hit in typed.hits] == ["tomatoes.md"]
+    assert [hit.path for hit in agent_after_typed.hits] == ["tomatoes.md"]
+    assert [hit.path for hit in agent.hits] == ["tomatoes.md"]
+    assert [hit.path for hit in typed_after_agent.hits] == ["tomatoes.md"]
+
+
 WORDS = (
     "garden tomato soil server proxy backup recipe curry bread starter model sample median variance bike chain "
     "brake tyre budget invoice tax travel train hotel passport cat dog vet walk paint fence lake spring winter"

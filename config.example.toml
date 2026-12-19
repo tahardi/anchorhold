@@ -19,6 +19,8 @@ enabled = true
 min_similarity = 0.45
 # notice = false hides the line that names each note added to a prompt.
 notice = true
+# agents = false stops adding notes to the tasks Claude gives helper agents.
+agents = true
 
 [index]
 exclude = [".obsidian", ".trash", ".git", ".smart-env"]

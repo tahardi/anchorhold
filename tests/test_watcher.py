@@ -167,7 +167,7 @@ def test_Watcher_one_at_a_time(watchers):
 
 def test_Watcher_survives_missing_vault(config: Config, vault: Path, watchers):
     # given
-    w = watchers(rescan=3.0)
+    w = watchers(rescan=60.0)
     assert _wait(lambda: w.runs >= 1)
     shutil.rmtree(vault)
     time.sleep(1.0)
@@ -248,8 +248,30 @@ def test_Watcher_falls_back(config: Config, vault: Path, watchers, monkeypatch: 
     conn = db_mod.connect(config.db)
     after = db_mod.status(conn)["warnings"]
     conn.close()
-    assert any(w.startswith("watching:") and "inotify watch limit reached" in w for w in warnings), warnings
+    assert "watching: inotify watch limit reached; changes are picked up every 0.005 minutes instead" in warnings
     assert not any(w.startswith("watching") for w in after), after
+
+
+class _RefusingObserver(watcher_mod.Observer):
+    def schedule(self, *args, **kwargs):
+        raise OSError("too many folders to watch")
+
+
+def test_Watcher_falls_back_per_vault(config: Config, watchers, monkeypatch: pytest.MonkeyPatch):
+    # given
+    monkeypatch.setattr(watcher_mod, "Observer", _RefusingObserver)
+
+    # when
+    w = watchers()
+    assert _wait(lambda: w.runs >= 1)
+    time.sleep(1.0)
+
+    # then
+    assert w.runs == 1
+    conn = db_mod.connect(config.db)
+    warnings = db_mod.status(conn)["warnings"]
+    conn.close()
+    assert "watching personal: too many folders to watch; changes are picked up every 1 minutes instead" in warnings
 
 
 def test_Watcher_survives_index_error(

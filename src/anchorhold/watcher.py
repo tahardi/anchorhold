@@ -48,6 +48,7 @@ class Watcher:
         self._observer = None
         self._watches: dict[str, ObservedWatch] = {}
         self._gone: set[str] = set()
+        self._failed: set[str] = set()
         self._last = 0.0
 
     def start(self) -> None:
@@ -92,8 +93,15 @@ class Watcher:
             conn = db.connect(self.config.db)
             self._watch(conn)
             self._index(conn)
+            checked = time.monotonic()
             while not self._stopping.wait(self._tick):
                 now = time.monotonic()
+                if now - checked >= self.retry:
+                    checked = now
+                    if self._moved():
+                        self._watch(conn)
+                        self._index(conn)
+                        continue
                 if now - self._last >= self.rescan:
                     self._watch(conn)
                     self._index(conn)
@@ -161,6 +169,7 @@ class Watcher:
             self._unschedule(watch)
             del self._watches[vault.name]
         self._gone.discard(vault.name)
+        self._failed.discard(vault.name)
         if vault.name in self._watches or not vault.path.is_dir():
             return None
         handler = FileSystemEventHandler()
@@ -168,8 +177,15 @@ class Watcher:
         try:
             self._watches[vault.name] = self._observer.schedule(handler, str(vault.path), recursive=True)
         except Exception as e:
+            self._failed.add(vault.name)
             return f"watching {vault.name}: {e}; {self._fallback()}"
         return None
+
+    def _moved(self) -> bool:
+        return self._observer is not None and any(
+            v.name in self._gone or (v.name in self._watches or v.name in self._failed) != v.path.is_dir()
+            for v in self.config.vaults
+        )
 
     def _fallback(self) -> str:
         return f"changes are picked up every {self.rescan / 60:g} minutes instead"
@@ -186,6 +202,7 @@ class Watcher:
             self._observer.join()
             self._observer = None
         self._watches.clear()
+        self._failed.clear()
         if conn is not None:
             self._warn(conn, "")
             conn.close()

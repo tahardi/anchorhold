@@ -1,5 +1,6 @@
 import json
 import sqlite3
+import threading
 from contextlib import closing
 
 import pytest
@@ -260,3 +261,24 @@ def test_find_notes(conn, path: str, vault: str | None, want: list[tuple[str, st
 
     # then
     assert [(r["vault"], r["path"]) for r in rows] == want
+
+
+def test_connect_waits_for_first_writer(tmp_path):
+    # given
+    path = tmp_path / "index.db"
+    writer = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
+    writer.execute("BEGIN IMMEDIATE")
+    writer.execute("CREATE TABLE first_write(x)")
+    finish = threading.Timer(0.3, writer.execute, ["COMMIT"])
+    finish.start()
+
+    # when
+    try:
+        conn = db.connect(path)
+    finally:
+        finish.join()
+        writer.close()
+
+    # then
+    assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    conn.close()

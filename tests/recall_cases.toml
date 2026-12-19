@@ -1,0 +1,104 @@
+[[cases]]
+prompt = "Our experiment dashboard shows variant B ahead after three days. Can I call it now or do I need to wait?"
+note = "stats/bayesian-ab-tests.md"
+
+[[cases]]
+prompt = "lme4 keeps warning about a singular fit on the reading time model, what should I simplify first?"
+note = "stats/mixed-effects-models.md"
+
+[[cases]]
+prompt = "how do I get a confidence interval for the median session length when each user has many sessions"
+note = "stats/bootstrap-intervals.md"
+
+[[cases]]
+prompt = "the photo gallery upload fails with a 413 error behind the proxy, how do I fix it"
+note = "servers/nginx-reverse-proxy.md"
+
+[[cases]]
+prompt = "set up a hot standby for the booking database and walk me through failing over to it"
+note = "servers/postgres-replication.md"
+
+[[cases]]
+prompt = "my phone connects to the home VPN but can't reach anything on the LAN"
+note = "servers/wireguard-vpn.md"
+
+[[cases]]
+prompt = "my starter has grey liquid on top and smells like acetone, is it dead?"
+note = "kitchen/sourdough-starter.md"
+
+[[cases]]
+prompt = "what's a quick vegetarian dinner I can make tonight with chickpeas and coconut milk"
+note = "kitchen/weeknight-curry.md"
+
+[[cases]]
+prompt = "how should I fix a rusty skillet and get the seasoning back"
+note = "kitchen/cast-iron-care.md"
+
+[[cases]]
+prompt = "my seedlings are tall and floppy under the grow light, what am I doing wrong"
+note = "garden/tomato-seedlings.md"
+
+[[cases]]
+prompt = "the furnace keeps turning on and off every few minutes, what should I check"
+note = "home/furnace-maintenance.md"
+
+[[cases]]
+prompt = "how often should I replace the chain on my 12 speed road bike"
+note = "bikes/chain-maintenance.md"
+
+[[cases]]
+prompt = "help me plan a day trip from Lisbon to Sintra"
+note = "travel/lisbon-trip.md"
+
+[[cases]]
+prompt = "should I put money in a Roth or a traditional IRA this year? my income is going up"
+note = "money/retirement-accounts.md"
+
+[[cases]]
+prompt = "my calf gets tight after interval workouts, should I keep training for the race"
+note = "health/ten-k-training-plan.md"
+
+[[cases]]
+prompt = "Add a bootstrap script that installs the dev dependencies for this repo"
+
+[[cases]]
+prompt = "Refactor the curry helper in utils/functional.ts so it handles variadic functions"
+
+[[cases]]
+prompt = "Fix the Kafka topic replication factor in the docker compose file"
+
+[[cases]]
+prompt = "Why does the app crash when the camera exposure setting changes on Android?"
+
+[[cases]]
+prompt = "Write a migration that adds a chain_id column to the transactions table"
+
+[[cases]]
+prompt = "Our proxy object in the mock library isn't forwarding attribute access, can you look?"
+
+[[cases]]
+prompt = "Add a crate for parsing TOML to the Cargo workspace"
+
+[[cases]]
+prompt = "Write a unit test for the date parsing function in this file"
+
+[[cases]]
+prompt = "Why is this SQL query doing a full table scan?"
+
+[[cases]]
+prompt = "Summarize the changes in the last three commits"
+
+[[cases]]
+prompt = "Convert this callback-based function to async/await"
+
+[[cases]]
+prompt = "Add dark mode support to the settings screen"
+
+[[cases]]
+prompt = "What does this regex match?"
+
+[[cases]]
+prompt = "Bump the version number and update the changelog"
+
+[[cases]]
+prompt = "Translate the error messages in the CLI into Spanish"

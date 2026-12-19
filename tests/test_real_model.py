@@ -43,6 +43,7 @@ def test_semantic_search_finds_end_of_long_section(tmp_path):
     from anchorhold import indexer
     from anchorhold import search as search_mod
     from anchorhold.config import Config
+    from anchorhold.vault_config import VaultConfig
 
     # given
     vault = tmp_path / "vault"
@@ -58,7 +59,7 @@ def test_semantic_search_finds_end_of_long_section(tmp_path):
     }
     for name, text in notes.items():
         (vault / name).write_text(text, encoding="utf-8", newline="")
-    config = Config(vault=vault, db=tmp_path / "index.db")
+    config = Config(vaults=[VaultConfig("personal", vault)], db=tmp_path / "index.db")
     conn = db_mod.connect(config.db)
     e = Embedder()
     indexer.run(conn, config, embedder=e)

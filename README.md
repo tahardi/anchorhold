@@ -60,19 +60,26 @@ anchorhold search "gke node upgrade churn"        # hybrid (default)
 anchorhold search "PROB-6165" --keyword           # exact identifiers, fastest
 anchorhold search "how do I feel about X" --semantic
 anchorhold search "docker" --tag infra -n 5 --json
+anchorhold search "trip ideas" --vault shared     # only one vault
 anchorhold get projects/docker-setup.md --heading Volumes
+anchorhold get ideas.md --vault shared            # pick a vault when a path is in several
 anchorhold index                                  # incremental re-index
 anchorhold write inbox/idea.md --content "# Idea" # create a note, reindex
 echo "- follow up" | anchorhold write TODO.md --append
+anchorhold write plans.md --vault shared --content "# Plans"  # save to a shared vault
 ```
 
 Search returns compact ranked snippets with token estimates; use `get` to pull
-full text. `--keyword` never loads the embedding model (<300ms).
+full text. `--keyword` never loads the embedding model (<300ms). Search covers
+every vault unless `--vault` names one, and each result line starts with
+`vault:path`. When a path matches notes in several vaults, `get` lists them and
+asks for `--vault`.
 
 `write` is guard-railed: only `.md` files, only inside the vault (absolute
 paths, `..`, symlink escapes, hidden and excluded dirs are rejected — if the
 indexer wouldn't see it, the write is refused). Default mode fails if the note
-exists; pass `--overwrite` or `--append` explicitly.
+exists; pass `--overwrite` or `--append` explicitly. Notes are saved to the
+first vault that is not shared; saving to a shared vault requires `--vault`.
 
 ## Keeping the index fresh (cron)
 

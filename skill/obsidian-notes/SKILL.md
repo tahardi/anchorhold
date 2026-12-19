@@ -17,12 +17,15 @@ anchorhold search "QUERY" --keyword       # exact identifiers/names — fastest
 anchorhold search "QUERY" --semantic      # conceptual, no keyword overlap needed
 anchorhold search "QUERY" --tag TAG -n 5  # filter by note tag, limit results
 anchorhold search "QUERY" --json          # structured output
+anchorhold search "QUERY" --vault NAME    # only one vault
 anchorhold get PATH                       # full note text (vault-relative path)
 anchorhold get PATH --heading "Section"   # just one section
+anchorhold get PATH --vault NAME          # pick a vault when a path is in several
 anchorhold status                         # index freshness / counts
 anchorhold write PATH --content "TEXT"    # create a note (rejected if it exists)
 anchorhold write PATH --append --content "TEXT"     # append (create if missing)
 anchorhold write PATH --overwrite --content "TEXT"  # replace existing
+anchorhold write PATH --vault NAME --content "TEXT" # save to a named (e.g. shared) vault
 ```
 
 An MCP server may also be registered (`anchorhold_search`, `anchorhold_get_note`,
@@ -39,8 +42,10 @@ available; identical results.
 - When saving a note, search first: prefer appending to an existing relevant
   note over creating a near-duplicate. Ask the user where it goes if unclear.
 - Never `--overwrite` a note you haven't just read; prefer `--append`.
-- Result lines are `score path § heading (~tokens, matched_by)` followed by a
-  snippet. Use `get` with the path (and `--heading`) to pull full text.
+- Result lines are `score vault:path § heading (~tokens, matched_by)` followed by a
+  snippet. Use `get` with the path (and `--vault`, `--heading`) to pull full text.
+- Leave out `--vault` when saving, so the note goes to the private vault. Name a
+  shared vault only when the user asks for it.
 - Use `--keyword` when the user gives an exact term (ticket ID, tool name,
   person); default hybrid otherwise; `--semantic` for vibes/conceptual recall.
 - A scheduled job (cron on Linux, Task Scheduler on Windows) re-indexes every 15

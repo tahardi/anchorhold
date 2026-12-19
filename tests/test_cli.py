@@ -4,6 +4,7 @@ import argparse
 import io
 import json
 import sys
+import threading
 from collections.abc import Callable
 from pathlib import Path
 
@@ -12,6 +13,7 @@ import pytest
 from anchorhold import cli, indexer
 from anchorhold import config as config_mod
 from anchorhold import db as db_mod
+from anchorhold.index_lock import index_lock
 from anchorhold.indexer import IndexStats
 
 
@@ -670,3 +672,58 @@ def test_status_nothing_skipped(
     # then
     assert code == 0
     assert capsys.readouterr().out == "no skipped files\n"
+
+
+def test_cmd_write_busy(
+    two_vault_env,
+    embedder,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # given
+    monkeypatch.setattr(indexer, "SAVE_LOCK_TIMEOUT", 0.1)
+    monkeypatch.setattr(indexer, "Embedder", lambda: embedder)
+
+    # when
+    with index_lock(two_vault_env.db):
+        got = cli.main(["write", "todo", "--content", "x"])
+
+    # then
+    captured = capsys.readouterr()
+    assert got == 0
+    assert captured.out == "created: personal:todo.md\n"
+    assert "saved; the index will catch up" in captured.err
+    assert (two_vault_env.vault("personal").path / "todo.md").is_file()
+
+
+def test_cmd_index_waits(
+    two_vault_env,
+    embedder,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # given
+    monkeypatch.setattr(cli, "WAIT_NOTICE_SECONDS", 0.1)
+    monkeypatch.setattr(indexer, "Embedder", lambda: embedder)
+    held = threading.Event()
+    release = threading.Event()
+
+    def hold() -> None:
+        with index_lock(two_vault_env.db):
+            held.set()
+            release.wait(10)
+
+    holder = threading.Thread(target=hold)
+    holder.start()
+    held.wait(10)
+    threading.Timer(0.5, release.set).start()
+
+    # when
+    got = cli.main(["index"])
+
+    # then
+    holder.join()
+    captured = capsys.readouterr()
+    assert got == 0
+    assert "waiting for another index run" in captured.err
+    assert captured.out.startswith("indexed: +")

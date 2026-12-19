@@ -24,8 +24,11 @@ from sqlite3 import Connection, Row
 from . import chunker, db, vault
 from .config import Config
 from .embedder import Embedder
+from .index_lock import index_lock
 from .skipped_file import SkippedFile, SkipReason
 from .vault_config import VaultConfig
+
+SAVE_LOCK_TIMEOUT = 5.0
 
 
 @dataclass
@@ -49,7 +52,13 @@ def run(
     *,
     full: bool = False,
     embedder: Embedder | None = None,
+    lock_timeout: float = -1,
 ) -> IndexStats:
+    with index_lock(config.db, lock_timeout):
+        return _run(conn, config, full, embedder)
+
+
+def _run(conn: Connection, config: Config, full: bool, embedder: Embedder | None) -> IndexStats:
     stats = IndexStats()
     if not config.vaults:
         stats.warnings.append("indexing: no vaults configured; nothing to index")

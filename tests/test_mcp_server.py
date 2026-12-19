@@ -10,6 +10,7 @@ import pytest
 from anchorhold import cli, indexer, mcp_server, recall_log
 from anchorhold import config as config_mod
 from anchorhold import db as db_mod
+from anchorhold.index_lock import index_lock
 from anchorhold.vault_config import VaultConfig
 
 
@@ -487,6 +488,21 @@ def test_anchorhold_write_note_vault(two_vaults, shared_config, embedder, monkey
     # then
     assert (got["vault"], got["written"]) == (written, "todo.md")
     assert (shared_config.vault(written).path / "todo.md").is_file()
+
+
+def test_anchorhold_write_note_busy(two_vaults, shared_config, embedder, monkeypatch):
+    # given
+    monkeypatch.setattr(mcp_server, "_embedder", embedder)
+    monkeypatch.setattr(indexer, "SAVE_LOCK_TIMEOUT", 0.1)
+
+    # when
+    with index_lock(shared_config.db):
+        got = mcp_server.anchorhold_write_note("todo", "# Todo\n")
+
+    # then
+    assert "saved; the index will catch up" in got
+    assert json.loads(got)["written"] == "todo.md"
+    assert (shared_config.vault("personal").path / "todo.md").is_file()
 
 
 @pytest.mark.parametrize("vault, want", [(None, {"personal", "shared"}), ("shared", {"shared"})])

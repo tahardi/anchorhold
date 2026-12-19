@@ -68,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         return _run(args)
-    except config_mod.ConfigError as e:
+    except (config_mod.ConfigError, db_mod.RebuildError) as e:
         print(e, file=sys.stderr)
         return 2
 

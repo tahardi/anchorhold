@@ -122,6 +122,7 @@ def connect(db_path: Path) -> Connection:
         conn.execute("COMMIT")
     except BaseException:
         conn.execute("ROLLBACK")
+        conn.close()
         raise
     finally:
         conn.isolation_level = isolation_level

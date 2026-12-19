@@ -147,3 +147,4 @@ def test_connect_refuses_rebuild_without_vec(monkeypatch: pytest.MonkeyPatch, tm
     assert "sqlite-vec" in str(caught.value)
     with closing(sqlite3.connect(path)) as old:
         assert old.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == ("1",)
+    path.unlink()

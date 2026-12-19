@@ -18,7 +18,7 @@ def test_parse_reads_frontmatter_with_or_without_bom(tmp_path: Path, prefix: byt
     # given
     path = tmp_path / "note.md"
     path.write_bytes(prefix + b"---\ntitle: Real Title\ntags: [alpha]\n---\nbody\n")
-    note = vault.NoteFile(path="note.md", abs_path=path, mtime=0.0, size=path.stat().st_size)
+    note = vault.NoteFile(path="note.md", abs_path=path, mtime=0.0, size=path.stat().st_size, vault="personal")
 
     # when
     parsed = vault.parse(note)

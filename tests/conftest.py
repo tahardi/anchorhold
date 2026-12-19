@@ -80,3 +80,17 @@ def vm_note(vault: Path) -> str:
     )
     (vault / "vm-release.md").write_text(note, encoding="utf-8")
     return "vm-release.md"
+
+
+@pytest.fixture
+def shared_config(tmp_path: Path) -> Config:
+    personal, shared = tmp_path / "personal", tmp_path / "shared"
+    personal.mkdir()
+    shared.mkdir()
+    (personal / "ideas.md").write_text("# Ideas\n\nplant a herb garden\n", encoding="utf-8", newline="")
+    (shared / "ideas.md").write_text("# Ideas\n\npaint the fence blue\n", encoding="utf-8", newline="")
+    (shared / "plans.md").write_text("# Plans\n\nvisit the lake in spring\n", encoding="utf-8", newline="")
+    return Config(
+        vaults=[VaultConfig("personal", personal), VaultConfig("shared", shared, shared=True)],
+        db=tmp_path / "index.db",
+    )

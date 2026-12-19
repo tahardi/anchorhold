@@ -14,7 +14,7 @@ import sqlite3
 import struct
 from pathlib import Path
 
-SCHEMA_VERSION = "1"
+SCHEMA_VERSION = "2"
 EMBEDDING_DIM = 384
 PATH_SEPARATOR = os.sep
 
@@ -23,14 +23,16 @@ CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 
 CREATE TABLE IF NOT EXISTS notes(
   id INTEGER PRIMARY KEY,
-  path TEXT UNIQUE NOT NULL,
+  vault TEXT NOT NULL,
+  path TEXT NOT NULL,
   title TEXT NOT NULL,
   mtime REAL NOT NULL,
   size INTEGER NOT NULL,
   content_hash TEXT NOT NULL,
   tags TEXT NOT NULL DEFAULT '[]',
   aliases TEXT NOT NULL DEFAULT '[]',
-  indexed_at REAL NOT NULL
+  indexed_at REAL NOT NULL,
+  UNIQUE(vault, path)
 );
 
 CREATE TABLE IF NOT EXISTS chunks(
@@ -100,15 +102,46 @@ def connect(db_path: Path) -> Connection:
     finally:
         conn.enable_load_extension(False)
 
-    conn.executescript(_DDL)
-    if conn.has_vec_ext:
-        conn.executescript(_VEC_DDL)
-    conn.execute(
-        "INSERT INTO meta(key, value) VALUES('schema_version', ?) ON CONFLICT(key) DO NOTHING",
-        (SCHEMA_VERSION,),
-    )
-    conn.commit()
+    isolation_level = conn.isolation_level
+    conn.isolation_level = None
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        if _stored_version(conn) not in (None, SCHEMA_VERSION):
+            _drop_tables(conn)
+        for statement in _statements(_DDL + (_VEC_DDL if conn.has_vec_ext else "")):
+            conn.execute(statement)
+        conn.execute(
+            "INSERT INTO meta(key, value) VALUES('schema_version', ?) ON CONFLICT(key) DO NOTHING",
+            (SCHEMA_VERSION,),
+        )
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.isolation_level = isolation_level
     return conn
+
+
+def _stored_version(conn: sqlite3.Connection) -> str | None:
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'").fetchone():
+        return None
+    return get_meta(conn, "schema_version")
+
+
+def _statements(script: str):
+    statement = ""
+    for line in script.splitlines(keepends=True):
+        statement += line
+        if sqlite3.complete_statement(statement):
+            yield statement
+            statement = ""
+
+
+def _drop_tables(conn: sqlite3.Connection) -> None:
+    tables = ["chunks_vec"] if conn.has_vec_ext else []
+    for table in [*tables, "chunks_fts", "chunks", "notes", "meta"]:
+        conn.execute(f"DROP TABLE IF EXISTS {table}")
 
 
 def has_vec(conn: sqlite3.Connection) -> bool:
@@ -131,8 +164,8 @@ def set_meta(conn: sqlite3.Connection, key: str, value: str) -> None:
     )
 
 
-def existing_notes(conn: sqlite3.Connection) -> dict[str, sqlite3.Row]:
-    return {r["path"]: r for r in conn.execute("SELECT * FROM notes")}
+def existing_notes(conn: sqlite3.Connection, vault: str) -> dict[str, sqlite3.Row]:
+    return {r["path"]: r for r in conn.execute("SELECT * FROM notes WHERE vault=?", (vault,))}
 
 
 def delete_note(conn: sqlite3.Connection, note_id: int) -> None:
@@ -147,6 +180,7 @@ def delete_note(conn: sqlite3.Connection, note_id: int) -> None:
 def upsert_note(
     conn: sqlite3.Connection,
     *,
+    vault: str,
     path: str,
     title: str,
     mtime: float,
@@ -157,14 +191,14 @@ def upsert_note(
     indexed_at: float,
 ) -> int:
     cur = conn.execute(
-        """INSERT INTO notes(path, title, mtime, size, content_hash, tags, aliases, indexed_at)
-           VALUES(?,?,?,?,?,?,?,?)
-           ON CONFLICT(path) DO UPDATE SET
+        """INSERT INTO notes(vault, path, title, mtime, size, content_hash, tags, aliases, indexed_at)
+           VALUES(?,?,?,?,?,?,?,?,?)
+           ON CONFLICT(vault, path) DO UPDATE SET
              title=excluded.title, mtime=excluded.mtime, size=excluded.size,
              content_hash=excluded.content_hash, tags=excluded.tags,
              aliases=excluded.aliases, indexed_at=excluded.indexed_at
            RETURNING id""",
-        (path, title, mtime, size, content_hash, json.dumps(tags), json.dumps(aliases), indexed_at),
+        (vault, path, title, mtime, size, content_hash, json.dumps(tags), json.dumps(aliases), indexed_at),
     )
     return cur.fetchone()["id"]
 

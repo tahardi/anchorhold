@@ -13,7 +13,7 @@ from mcp.server.fastmcp import FastMCP
 from . import config as config_mod
 from . import db as db_mod
 from .embedder import Embedder
-from .note_parts import section_list, split_parts
+from .note_parts import leading_line, section_list, split_parts
 from .reader import ReadError, locate, read_note
 
 mcp = FastMCP("anchorhold")
@@ -84,7 +84,8 @@ def anchorhold_get_note(
     when none equals it, every section whose heading path contains it. A tags:
     line follows the header when the note has tags. A long note or section
     comes in parts: the reply says "part N of M", part 1 lists the sections,
-    and part=N fetches the next one.
+    later parts repeat the first line above the first heading, and part=N
+    fetches part N.
     """
     try:
         cfg, conn = _open()
@@ -115,8 +116,11 @@ def anchorhold_get_note(
         header += f"\npart {part} of {len(parts)}"
         if part < len(parts):
             header += f", pass part={part + 1} for the next"
-        if part == 1:
-            header += f"\nsections (pass heading to read one):\n{section_list(text)}"
+        listed = section_list(text)
+        if part == 1 and listed:
+            header += f"\nsections (pass heading to read one):\n{listed}"
+        if part > 1 and leading_line(text):
+            header += f"\n{leading_line(text)}"
 
     return f"{header}\n{parts[part - 1]}"
 

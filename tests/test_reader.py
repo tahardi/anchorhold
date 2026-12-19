@@ -110,20 +110,25 @@ docker body
 """
 
 
+MORE = "\n# Setup notes\n\nnotes body\n\n# Deploy\n\n## Docker\n\ndeploy docker\n"
+
+
 @pytest.mark.parametrize(
-    "heading, want",
+    "extra, heading, want",
     [
-        ("Page 1", "intro line\n\n# Page 1\n\nfirst page\n"),
-        ("page 1", "intro line\n\n# Page 1\n\nfirst page\n"),
-        ("Docker", "intro line\n\n## Docker\n\ndocker body"),
-        ("Setup > Docker", "intro line\n\n## Docker\n\ndocker body"),
-        ("Pag", "intro line\n\n# Page 1\n\nfirst page\n\n# Page 10\n\ntenth page\n"),
-        ("Setup", "intro line\n\n# Setup\n\nsetup body\n\n## Docker\n\ndocker body"),
+        ("", "Page 1", "intro line\n\n# Page 1\n\nfirst page\n"),
+        ("", "page 1", "intro line\n\n# Page 1\n\nfirst page\n"),
+        ("", "Docker", "intro line\n\n## Docker\n\ndocker body"),
+        ("", "Setup > Docker", "intro line\n\n## Docker\n\ndocker body"),
+        ("", "Pag", "intro line\n\n# Page 1\n\nfirst page\n\n# Page 10\n\ntenth page\n"),
+        ("", "Setup", "intro line\n\n# Setup\n\nsetup body\n\n## Docker\n\ndocker body"),
+        (MORE, "Setup", "intro line\n\n# Setup\n\nsetup body\n\n## Docker\n\ndocker body\n"),
+        (MORE, "docker", "intro line\n\n## Docker\n\ndocker body\n\n## Docker\n\ndeploy docker"),
     ],
 )
-def test_read_note_heading_match(tmp_path: Path, heading: str, want: str):
+def test_read_note_heading_match(tmp_path: Path, extra: str, heading: str, want: str):
     # given
-    (tmp_path / "n.md").write_text(PAGES, encoding="utf-8")
+    (tmp_path / "n.md").write_text(PAGES + extra, encoding="utf-8")
 
     # when
     got = read_note(tmp_path / "n.md", heading)

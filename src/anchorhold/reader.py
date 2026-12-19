@@ -33,22 +33,25 @@ def read_note(file: Path, heading: str | None = None) -> str | None:
     if not heading:
         return text
 
-    needle = heading.lower()
+    matched = match_sections(text, heading)
+    if matched is None:
+        return None
     lines = text.splitlines()
+    return "\n".join("\n".join(lines[start - 1 : end]) for _, _, start, end, _ in matched)
+
+
+def match_sections(text: str, heading: str) -> list[tuple[str, int, int, int, str]] | None:
+    needle = heading.lower()
     found = sections(text)
-    titled = [(title.lower(), start, end) for title, _, start, end, _ in found if title]
-    exact = [path for path, _, _ in titled if needle in (path, path.rsplit(" > ", 1)[-1])]
-    if exact:
-        matched = [(start, end) for path, start, end in titled if any(_within(path, e) for e in exact)]
-    else:
-        matched = [(start, end) for path, start, end in titled if needle in path]
+    paths = [title.lower() for title, *_ in found if title]
+    exact = [path for path in paths if needle in (path, path.rsplit(" > ", 1)[-1])]
+    matched = [s for s in found if s[0] and _matches(s[0].lower(), needle, exact)]
     if not matched:
         return None
-
-    leading = [(start, end) for title, _, start, end, _ in found if not title]
-    spans = leading + matched
-    return "\n".join("\n".join(lines[start - 1 : end]) for start, end in spans)
+    return [s for s in found if not s[0]] + matched
 
 
-def _within(path: str, section: str) -> bool:
-    return path == section or path.startswith(f"{section} > ")
+def _matches(path: str, needle: str, exact: list[str]) -> bool:
+    if exact:
+        return any(path == e or path.startswith(f"{e} > ") for e in exact)
+    return needle in path

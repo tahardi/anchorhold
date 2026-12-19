@@ -391,3 +391,69 @@ def test_anchorhold_get_note_section_cap(indexed, vault: Path, embedder, conn, c
     assert "- Heading 99\n" in got
     assert "- Heading 100\n" not in got
     assert "and 50 more" in got
+
+
+@pytest.mark.parametrize(
+    "heading, want",
+    [
+        ("Page 1", ["", "Page 1"]),
+        ("Pag", ["", "Page 1", "Page 10"]),
+        (None, ["", "Page 1", "Page 10"]),
+    ],
+)
+def test_cmd_get_json_heading_match(indexed, vault: Path, embedder, conn, config, capsys, heading, want):
+    # given
+    (vault / "pages.md").write_text("intro\n\n# Page 1\n\none\n\n# Page 10\n\nten\n", encoding="utf-8")
+    indexer.run(conn, config, embedder=embedder)
+    args = argparse.Namespace(path="pages.md", heading=heading, json=True, vault=None)
+
+    # when
+    code = cli._cmd_get(conn, config, args)
+
+    # then
+    got = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert [s["heading"] for s in got["sections"]] == want
+
+
+def test_anchorhold_get_note_parts_keep_marker(indexed, vault: Path, embedder, conn, config, vm_marker: str):
+    # given
+    body = "".join(f"# Step {i}\n\n" + "word " * 2000 + "\n\n" for i in range(8))
+    (vault / "vm-long.md").write_text(f"{vm_marker}\n\n{body}", encoding="utf-8")
+    indexer.run(conn, config, embedder=embedder)
+
+    # when
+    got = [mcp_server.anchorhold_get_note("vm-long.md", part=n) for n in (1, 2, 3)]
+
+    # then
+    assert all(vm_marker in reply for reply in got)
+
+
+def test_anchorhold_get_note_long_section(indexed, vault: Path, embedder, conn, config):
+    # given
+    big = "".join("word " * 2000 + "\n\n" for _ in range(6))
+    (vault / "big.md").write_text(f"intro\n\n# Small\n\nsmall body\n\n# Big\n\n{big}", encoding="utf-8")
+    indexer.run(conn, config, embedder=embedder)
+
+    # when
+    first = mcp_server.anchorhold_get_note("big.md", "Big")
+    second = mcp_server.anchorhold_get_note("big.md", "Big", part=2)
+
+    # then
+    assert first.splitlines()[1].startswith("part 1 of 2")
+    assert "intro\n\n# Big" in first
+    assert second.splitlines()[1] == "part 2 of 2"
+    assert "small body" not in first + second
+
+
+def test_anchorhold_get_note_parts_without_headings(indexed, vault: Path, embedder, conn, config):
+    # given
+    (vault / "flat.md").write_text("x" * 100_000, encoding="utf-8")
+    indexer.run(conn, config, embedder=embedder)
+
+    # when
+    got = mcp_server.anchorhold_get_note("flat.md")
+
+    # then
+    assert got.splitlines()[1].startswith("part 1 of 3")
+    assert "sections" not in got

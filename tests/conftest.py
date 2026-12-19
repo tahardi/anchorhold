@@ -105,7 +105,10 @@ def shared_config(tmp_path: Path) -> Config:
 @pytest.fixture
 def skipped_index(shared_config: Config, embedder: FakeEmbedder, monkeypatch: pytest.MonkeyPatch):
     personal, shared = shared_config.vault("personal").path, shared_config.vault("shared").path
+    gone = personal.parent / "gone"
+    shared_config.vaults.append(VaultConfig("old", gone))
     (personal / "ideas (conflicted copy 2026-12-01).md").write_text("# Ideas\n", encoding="utf-8", newline="")
+    os.utime(personal / "ideas.md", (2_000_000_000.0, 2_000_000_000.0))
     os.utime(shared / "plans.md", (2_000_000_000.0, 2_000_000_000.0))
     monkeypatch.setattr(vault_mod, "is_online_only", lambda st: st.st_mtime == 2_000_000_000.0)
     conn = db_mod.connect(shared_config.db)
@@ -117,9 +120,9 @@ def skipped_index(shared_config: Config, embedder: FakeEmbedder, monkeypatch: py
             "path": str(personal),
             "exists": True,
             "shared": False,
-            "notes": 1,
+            "notes": 0,
             "links": 0,
-            "skipped": {"conflicted copy": 1},
+            "skipped": {"conflicted copy": 1, "online-only": 1},
         },
         {
             "name": "shared",
@@ -129,6 +132,15 @@ def skipped_index(shared_config: Config, embedder: FakeEmbedder, monkeypatch: py
             "notes": 1,
             "links": 0,
             "skipped": {"online-only": 1},
+        },
+        {
+            "name": "old",
+            "path": str(gone),
+            "exists": False,
+            "shared": False,
+            "notes": 0,
+            "links": 0,
+            "skipped": {},
         },
     ]
     return shared_config, want

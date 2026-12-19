@@ -3,8 +3,11 @@
 Each configured vault is indexed in turn. Diff strategy: skip notes whose
 mtime+size match the DB; re-hash the rest (hash-equal means only the mtime is
 refreshed); changed notes are re-chunked and saved in one transaction each;
-paths absent from a vault that still has files are deleted. A missing or
-emptied vault keeps its notes, and a vault dropped from the config loses them.
+paths absent from a vault that still has files are deleted, unless a folder
+could not be read, in which case nothing is deleted. Conflicted copies and
+online-only files are recorded as skipped and never opened; an indexed note
+that becomes online-only keeps its entry. A missing or emptied vault keeps its
+notes, and a vault dropped from the config loses them.
 Every chunk still missing a vector is embedded at the end of each run, so a run
 that failed or stopped early is repaired by the next one. Embedding failures
 degrade to FTS-only indexing.
@@ -50,13 +53,13 @@ def run(
     stats = IndexStats()
     if not config.vaults:
         stats.warnings.append("indexing: no vaults configured; nothing to index")
-        return stats
+        return _save_warnings(conn, stats)
 
     embedder = embedder or Embedder()
     stored_model = db.get_meta(conn, "model")
     if stored_model and stored_model != embedder.model_name and not full:
         stats.warnings.append(f"embedding model changed ({stored_model} -> {embedder.model_name}); run `index --full`")
-        return stats
+        return _save_warnings(conn, stats)
 
     if full:
         conn.execute("DELETE FROM notes")
@@ -77,8 +80,12 @@ def run(
         stats.warnings.append("sqlite-vec unavailable; semantic search disabled")
 
     db.set_meta(conn, "model", embedder.model_name)
-    db.set_meta(conn, "warnings", json.dumps(stats.warnings))
     db.set_meta(conn, "last_index_at", time.strftime("%Y-%m-%dT%H:%M:%S%z"))
+    return _save_warnings(conn, stats)
+
+
+def _save_warnings(conn: Connection, stats: IndexStats) -> IndexStats:
+    db.set_meta(conn, "warnings", json.dumps(stats.warnings))
     conn.commit()
     return stats
 
@@ -110,13 +117,20 @@ def _index_vault(
         stats.warnings.append(_unavailable(vault_config, f"vault is empty: {vault_config.path}", existing))
         return
     with conn:
-        db.replace_skipped(conn, vault_config.name, scan.skipped)
-        db.set_meta(conn, f"links:{vault_config.name}", str(scan.links))
+        if scan.complete:
+            db.replace_skipped(conn, vault_config.name, scan.skipped)
+            db.set_meta(conn, f"links:{vault_config.name}", str(scan.links))
+        else:
+            db.add_skipped(conn, scan.skipped)
     online_only = [s.path for s in scan.skipped if s.reason is SkipReason.ONLINE_ONLY]
     if online_only and vault_config.shared:
+        files = (
+            "1 file is online-only, so search may miss it"
+            if len(online_only) == 1
+            else f"{len(online_only)} files are online-only, so search may miss them"
+        )
         stats.warnings.append(
-            f"indexing {vault_config.name}: {len(online_only)} files are online-only, "
-            f"so search may miss them or show old text; mark {vault_config.path} as available offline"
+            f"indexing {vault_config.name}: {files} or show old text; mark {vault_config.path} as available offline"
         )
     seen = set(online_only)
 
@@ -169,7 +183,10 @@ def _index_vault(
         stats.added += 0 if row else 1
 
     if not scan.complete:
-        stats.warnings.append(f"indexing {vault_config.name}: some folders could not be read; deleting nothing")
+        stats.warnings.append(
+            f"indexing {vault_config.name}: could not read {', '.join(scan.unreadable)}; "
+            "notes that were there stay in search until it can be read"
+        )
         return
     for path, row in existing.items():
         if path not in seen:

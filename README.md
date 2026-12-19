@@ -71,10 +71,10 @@ anchorhold status                                 # counts per vault, and any wa
 anchorhold status --skipped                       # each skipped file and why
 ```
 
-Indexing skips sync conflict copies (names containing "conflicted copy"), temporary Office files
-(names starting `~$`), and, on Windows, files the sync tool has not downloaded. It never follows
-links inside a vault. Status counts each of these. On Windows, mark vault folders as available
-offline, or their online-only notes stay out of search.
+Indexing skips sync conflict copies (names containing "conflicted copy") and, on Windows, files
+the sync tool has not downloaded, and never follows links inside a vault. Status counts each of
+these. Temporary Office files (names starting `~$`) are ignored and not counted. On Windows, mark
+vault folders as available offline, or their online-only notes stay out of search.
 
 Search returns compact ranked snippets with token estimates; use `get` to pull
 full text. `--keyword` never loads the embedding model (<300ms). Search covers

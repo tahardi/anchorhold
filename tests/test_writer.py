@@ -122,6 +122,43 @@ def test_non_md_rejected(target):
     assert not (root / "script.sh").exists()
 
 
+@pytest.mark.parametrize(
+    "bad",
+    [
+        pytest.param("~$plan.md", id="office-lock-file"),
+        pytest.param("~$drafts/plan.md", id="office-lock-folder"),
+        pytest.param("plan (Conflicted Copy 2026-12-01).md", id="conflicted-copy"),
+    ],
+)
+def test_unindexed_name_rejected(target, bad: str):
+    # given
+    config, name, root = target
+
+    # when
+    with pytest.raises(writer.WriteError, match="not indexed"):
+        writer.write_note(config, bad, "x", vault=name)
+
+    # then
+    assert not (root / bad).exists()
+
+
+def test_link_inside_vault_rejected(target):
+    # given
+    config, name, root = target
+    (root / "real").mkdir()
+    try:
+        (root / "alias").symlink_to(root / "real", target_is_directory=True)
+    except OSError:
+        pytest.skip("creating symlinks needs Developer Mode or admin on Windows")
+
+    # when
+    with pytest.raises(writer.WriteError, match="link"):
+        writer.write_note(config, "alias/note.md", "x", vault=name)
+
+    # then
+    assert not (root / "real" / "note.md").exists()
+
+
 def test_symlink_escape_rejected(target, tmp_path):
     # given
     config, name, root = target

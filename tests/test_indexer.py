@@ -319,13 +319,16 @@ def test_run_online_only(conn, config, embedder, vault, online_only, monkeypatch
 
 def test_run_incomplete_scan_deletes_nothing(conn, config, embedder, vault, monkeypatch):
     # given
+    (vault / "projects" / "plan (conflicted copy 2026-12-01).md").write_text("# Plan\n", encoding="utf-8", newline="")
     indexer.run(conn, config, embedder=embedder)
     scan = vault_mod.scan
 
     def partial(vault_config, exclude):
         result = scan(vault_config, exclude)
         result.notes = [n for n in result.notes if not n.path.startswith("projects/")]
-        result.complete = False
+        result.skipped = [s for s in result.skipped if not s.path.startswith("projects/")]
+        result.links = 0
+        result.unreadable = ["projects"]
         return result
 
     monkeypatch.setattr(vault_mod, "scan", partial)
@@ -336,7 +339,25 @@ def test_run_incomplete_scan_deletes_nothing(conn, config, embedder, vault, monk
     # then
     assert stats.deleted == 0
     assert db_mod.status(conn)["notes"] == 7
-    assert any("could not be read" in w for w in stats.warnings)
+    assert _skipped(conn) == [("projects/plan (conflicted copy 2026-12-01).md", "conflicted copy")]
+    assert any("could not read projects" in w for w in stats.warnings)
+
+
+def test_run_saves_warnings(conn, config, embedder):
+    # given
+    indexer.run(conn, config, embedder=embedder)
+    renamed = type(embedder)()
+    renamed.model_name = "another-model"
+
+    # when
+    indexer.run(conn, config, embedder=renamed)
+    changed = db_mod.status(conn)["warnings"]
+    indexer.run(conn, config, embedder=embedder)
+    clean = db_mod.status(conn)["warnings"]
+
+    # then
+    assert [w for w in changed if "embedding model changed" in w]
+    assert not [w for w in clean if "embedding model changed" in w]
 
 
 def _download(path) -> None:

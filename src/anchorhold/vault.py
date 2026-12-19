@@ -42,7 +42,11 @@ class ScanResult:
     notes: list[NoteFile] = field(default_factory=list)
     skipped: list[SkippedFile] = field(default_factory=list)
     links: int = 0
-    complete: bool = True
+    unreadable: list[str] = field(default_factory=list)
+
+    @property
+    def complete(self) -> bool:
+        return not self.unreadable
 
 
 def scan(vault: VaultConfig, exclude: list[str]) -> ScanResult:
@@ -54,7 +58,7 @@ def scan(vault: VaultConfig, exclude: list[str]) -> ScanResult:
             with os.scandir(folder) as listing:
                 entries = sorted(listing, key=lambda e: e.name)
         except OSError:
-            result.complete = False
+            result.unreadable.append(_relative(vault, folder))
             return
         for entry in entries:
             if entry.name in excluded or entry.name.startswith((".", "~$")):
@@ -71,8 +75,12 @@ def scan(vault: VaultConfig, exclude: list[str]) -> ScanResult:
 
 
 def _add(vault: VaultConfig, entry: os.DirEntry, result: ScanResult) -> None:
-    st = entry.stat(follow_symlinks=False)
-    path = Path(entry.path).relative_to(vault.path).as_posix()
+    path = _relative(vault, entry.path)
+    try:
+        st = _stat(entry)
+    except OSError:
+        result.unreadable.append(path)
+        return
     reason = None
     if "conflicted copy" in entry.name.lower():
         reason = SkipReason.CONFLICTED
@@ -82,6 +90,14 @@ def _add(vault: VaultConfig, entry: os.DirEntry, result: ScanResult) -> None:
         result.skipped.append(SkippedFile(vault.name, path, reason, st.st_size, st.st_mtime))
     else:
         result.notes.append(NoteFile(path, Path(entry.path), st.st_mtime, st.st_size, vault.name))
+
+
+def _stat(entry: os.DirEntry) -> os.stat_result:
+    return entry.stat(follow_symlinks=False)
+
+
+def _relative(vault: VaultConfig, path: str) -> str:
+    return Path(path).relative_to(vault.path).as_posix()
 
 
 def _is_link(entry: os.DirEntry) -> bool:

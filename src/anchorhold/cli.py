@@ -246,6 +246,8 @@ def _cmd_status(conn, cfg, args) -> int:
             return 0
         for r in rows:
             print(f"{r['vault']}:{r['path']}  {r['reason']}")
+        if not rows:
+            print("no skipped files")
         return 0
     info = db_mod.status(conn)
     write_vault = cfg.write_vault()
@@ -261,7 +263,7 @@ def _cmd_status(conn, cfg, args) -> int:
         print(f"{k}: {v}")
     for v in vaults:
         state = ("shared" if v["shared"] else "private") + ("" if v["exists"] else ", missing")
-        skipped = ", ".join(f"{reason} {n}" for reason, n in v["skipped"].items()) or "none"
+        skipped = ", ".join(f"{n} {reason}" for reason, n in v["skipped"].items()) or "none"
         print(f"vault {v['name']}: {v['path']} ({state})")
         print(f"  notes {v['notes']}, links {v['links']}, skipped: {skipped}")
     for w in warnings:

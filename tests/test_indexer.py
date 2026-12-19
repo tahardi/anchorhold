@@ -90,3 +90,15 @@ def test_embeddings_written(conn, config, embedder):
     stats = indexer.run(conn, config, embedder=embedder)
     assert stats.embedded > 0
     assert db_mod.unembedded_chunk_ids(conn) == []
+
+
+def test_run_without_private_vault(conn, config, embedder, vault):
+    # given
+    config.vaults = [VaultConfig("team", vault, shared=True)]
+
+    # when
+    stats = indexer.run(conn, config, embedder=embedder)
+
+    # then
+    assert not stats.changed
+    assert stats.warnings == ["no private vault configured; nothing to index"]

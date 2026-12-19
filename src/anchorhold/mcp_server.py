@@ -58,8 +58,12 @@ def anchorhold_get_note(path: str, heading: str | None = None) -> str:
     if row is None:
         return f"note not found (or ambiguous suffix): {path}"
 
+    write_vault = _cfg.write_vault()
+    if write_vault is None:
+        return f"reading note: {config_mod.NO_PRIVATE_VAULT}"
+
     try:
-        text = read_note(_cfg.write_vault().path, row["path"], heading)
+        text = read_note(write_vault.path, row["path"], heading)
     except FileNotFoundError:
         return f"note not found (or ambiguous suffix): {path}"
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from .config import Config
+from .config import NO_PRIVATE_VAULT, Config
 
 MODES = ("create", "overwrite", "append")
 
@@ -84,7 +84,9 @@ def _resolve(config: Config, path: str) -> Path:
 
 def _root(config: Config) -> Path:
     write_vault = config.write_vault()
-    root = write_vault.path if write_vault else None
-    if root is None or not root.is_dir():
+    if write_vault is None:
+        raise WriteError(NO_PRIVATE_VAULT)
+    root = write_vault.path
+    if not root.is_dir():
         raise WriteError(f"vault not found: {root}")
     return root

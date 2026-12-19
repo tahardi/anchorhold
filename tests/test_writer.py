@@ -149,3 +149,15 @@ def test_write_note_bytes_exact(config, mode, content, expected, vault):
 
     # then
     assert (vault / "exact.md").read_bytes() == expected
+
+
+def test_write_note_without_private_vault(config, vault):
+    # given
+    config.vaults = [VaultConfig("team", vault, shared=True)]
+
+    # when
+    with pytest.raises(writer.WriteError) as caught:
+        writer.write_note(config, "x.md", "x")
+
+    # then
+    assert str(caught.value) == "no private vault configured"

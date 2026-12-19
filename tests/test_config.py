@@ -101,6 +101,33 @@ recall = false
             id="no-file-no-vaults",
         ),
         pytest.param(
+            TWO_VAULTS,
+            {"ANCHORHOLD_DB": "{tmp}/other.db"},
+            [
+                VaultConfig("personal", Path("{tmp}/notes")),
+                VaultConfig("shared", Path("{tmp}/shared-notes"), shared=True, recall=False),
+            ],
+            Path("{tmp}/other.db"),
+            (True, 0.5),
+            id="env-db-keeps-configured-vaults",
+        ),
+        pytest.param(
+            "[recall]\nmin_similarity = 0\n",
+            {},
+            [],
+            config_mod.DEFAULT_DB,
+            (True, 0.0),
+            id="similarity-zero",
+        ),
+        pytest.param(
+            "[recall]\nmin_similarity = 1\n",
+            {},
+            [],
+            config_mod.DEFAULT_DB,
+            (True, 1.0),
+            id="similarity-one",
+        ),
+        pytest.param(
             "[recall]\nenabled = false\nmin_similarity = 0.7\n",
             {},
             [],
@@ -154,25 +181,45 @@ def _vaults(*entries: tuple[str, str]) -> str:
 
 
 @pytest.mark.parametrize(
-    "toml, expected",
+    "toml, expected, unexpected",
     [
         pytest.param(
             'vault = "{tmp}/old"\n\n' + _vaults(("personal", "new")),
             "both vault and [[vaults]]",
+            None,
             id="both-vault-and-vaults",
         ),
-        pytest.param(_vaults(("notes", "a"), ("notes", "b")), "'notes'", id="repeated-name"),
-        pytest.param(_vaults(("My Notes", "a")), "'My Notes'", id="bad-name"),
-        pytest.param('[[vaults]]\nname = "notes"\n', "'notes'", id="missing-path"),
-        pytest.param(_vaults(("outer", "notes"), ("inner", "notes/shared")), "'inner'", id="nested-vaults"),
-        pytest.param(_symlinked_twice, "'b'", id="same-folder-through-symlink"),
+        pytest.param(_vaults(("notes", "a"), ("notes", "b")), "'notes'", None, id="repeated-name"),
+        pytest.param(_vaults(("My Notes", "a")), "'My Notes'", None, id="bad-name"),
+        pytest.param('[[vaults]]\npath = "a"\n', "has no name", None, id="missing-name"),
+        pytest.param('[[vaults]]\nname = "notes"\n', "'notes'", None, id="missing-path"),
+        pytest.param('[[vaults]]\nname = "notes"\npath = ""\n', "'notes'", None, id="empty-path"),
+        pytest.param('vaults = ["a"]\n', "'a'", None, id="vault-entry-not-table"),
+        pytest.param("vault = 5\n", "vault = 5", None, id="vault-not-text"),
+        pytest.param("db = 5\n", "db = 5", None, id="db-not-text"),
+        pytest.param(_vaults(("notes", "a")) + 'shared = "false"\n', "shared", None, id="shared-not-boolean"),
+        pytest.param(_vaults(("notes", "a")) + 'recall = "no"\n', "recall", None, id="recall-not-boolean"),
+        pytest.param(_vaults(("notes", "a")) + "shraed = true\n", "shraed", None, id="unknown-vault-key"),
+        pytest.param('[recall]\nenabled = "yes"\n', "enabled", None, id="recall-enabled-not-boolean"),
+        pytest.param(_vaults(("outer", "notes"), ("inner", "notes/shared")), "'inner'", None, id="nested-vaults"),
+        pytest.param(_symlinked_twice, "'b'", None, id="same-folder-through-symlink"),
         pytest.param(
             'vault = "C:\\Users\\you\\notes"\n',
             "use single quotes around Windows paths",
+            None,
             id="invalid-toml-windows-path",
         ),
-        pytest.param('vault = "unclosed\n', "line 1", id="invalid-toml"),
-        pytest.param("[recall]\nmin_similarity = 2\n", "min_similarity = 2", id="similarity-out-of-range"),
+        pytest.param(
+            '# note\u2028more\nvault = "C:\\Users\\you\\notes"\n',
+            "use single quotes around Windows paths",
+            None,
+            id="invalid-toml-windows-path-after-unicode-line-separator",
+        ),
+        pytest.param('vault = "unclosed\n', "line 1", "single quotes", id="invalid-toml"),
+        pytest.param("[recall]\nmin_similarity = 2\n", "min_similarity = 2", None, id="similarity-above-one"),
+        pytest.param("[recall]\nmin_similarity = -0.1\n", "min_similarity = -0.1", None, id="similarity-negative"),
+        pytest.param("[recall]\nmin_similarity = true\n", "min_similarity = True", None, id="similarity-boolean"),
+        pytest.param('[recall]\nmin_similarity = "high"\n', "min_similarity = high", None, id="similarity-text"),
     ],
 )
 def test_load_rejects(
@@ -180,6 +227,7 @@ def test_load_rejects(
     clean_env: pytest.MonkeyPatch,
     toml,
     expected: str,
+    unexpected: str | None,
 ) -> None:
     # given
     text = toml(tmp_path) if callable(toml) else toml
@@ -192,8 +240,9 @@ def test_load_rejects(
 
     # then
     message = str(caught.value)
-    assert message.startswith("reading config:")
+    assert message.startswith(f"reading config: {path}:")
     assert expected in message
+    assert unexpected is None or unexpected not in message
 
 
 def test_Config_vault(tmp_path: Path) -> None:

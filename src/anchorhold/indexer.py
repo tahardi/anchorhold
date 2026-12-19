@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from sqlite3 import Connection
 
 from . import chunker, db, vault
-from .config import Config
+from .config import NO_PRIVATE_VAULT, Config
 from .embedder import Embedder
 
 
@@ -42,8 +42,11 @@ def run(
 ) -> IndexStats:
     stats = IndexStats()
     write_vault = config.write_vault()
-    root = write_vault.path if write_vault else None
-    if root is None or not root.is_dir():
+    if write_vault is None:
+        stats.warnings.append(f"{NO_PRIVATE_VAULT}; nothing to index")
+        return stats
+    root = write_vault.path
+    if not root.is_dir():
         stats.warnings.append(f"vault not found: {root} — nothing to index")
         return stats
 

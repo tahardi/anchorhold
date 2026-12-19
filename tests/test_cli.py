@@ -378,4 +378,32 @@ def test_main_reports_config_error(
 
     # then
     assert code == 2
-    assert capsys.readouterr().err.startswith("reading config: vault name 'My Notes'")
+    assert capsys.readouterr().err.startswith(f"reading config: {bad_config}: vault name 'My Notes'")
+
+
+def test_get_without_private_vault(
+    conn,
+    config,
+    embedder,
+    vault: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # given
+    indexer.run(conn, config, embedder=embedder)
+    shared_only = vault.parent / "config.toml"
+    shared_only.write_text(
+        f'[[vaults]]\nname = "team"\npath = "{vault.as_posix()}"\nshared = true\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(config_mod, "CONFIG_PATH", shared_only)
+    monkeypatch.delenv("ANCHORHOLD_VAULT", raising=False)
+    monkeypatch.setenv("ANCHORHOLD_DB", str(config.db))
+    capsys.readouterr()
+
+    # when
+    code = cli.main(["get", "recipes.md"])
+
+    # then
+    assert code == 1
+    assert capsys.readouterr().err == "reading note: no private vault configured\n"

@@ -1,4 +1,63 @@
+import random
+import string
+
+import pytest
+
 from anchorhold import chunker
+
+BODY_CHARS = 5000
+
+
+def _words() -> list[str]:
+    words: list[str] = []
+    while sum(len(w) + 1 for w in words) < BODY_CHARS:
+        words.append(f"w{len(words):04d}")
+    return words
+
+
+def _sentences(words: list[str]) -> list[str]:
+    return [" ".join(words[i : i + 12]) + "." for i in range(0, len(words), 12)]
+
+
+def _paragraphs() -> str:
+    sentences = _sentences(_words())
+    return "\n\n".join(" ".join(sentences[i : i + 5]) for i in range(0, len(sentences), 5))
+
+
+def _unbroken() -> str:
+    rng = random.Random(0)
+    return "".join(rng.choice(string.ascii_letters) for _ in range(BODY_CHARS))
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(_paragraphs(), id="paragraphs"),
+        pytest.param(" ".join(_sentences(_words())), id="one-paragraph-of-sentences"),
+        pytest.param(" ".join(_words()), id="one-line-of-words"),
+        pytest.param(_unbroken(), id="unbroken-string"),
+    ],
+)
+def test_chunk_fits_limit(body: str) -> None:
+    # given
+    text = f"# Long\n{body}"
+
+    # when
+    chunks = chunker.chunk(text)
+
+    # then
+    assert len(chunks) > 1
+    assert all(len(c.text) <= chunker.MAX_CHUNK_CHARS for c in chunks)
+    if " " in body:
+        found = {w for c in chunks for w in c.text.split()}
+        assert set(body.split()) <= found
+    else:
+        covered = [False] * len(body)
+        for c in chunks:
+            start = body.find(c.text)
+            assert start >= 0
+            covered[start : start + len(c.text)] = [True] * len(c.text)
+        assert all(covered)
 
 
 def test_heading_paths_nest():

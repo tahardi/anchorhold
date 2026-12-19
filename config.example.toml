@@ -17,6 +17,8 @@ shared = true
 [recall]
 enabled = true
 min_similarity = 0.45
+# notice = false hides the line that names each note added to a prompt.
+notice = true
 
 [index]
 exclude = [".obsidian", ".trash", ".git", ".smart-env"]

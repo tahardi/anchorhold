@@ -29,6 +29,9 @@ class FakeEmbedder:
     def embed_one(self, text: str) -> list[float]:
         return self._one(text)
 
+    def ready_within(self, seconds: float) -> bool:
+        return True
+
     @staticmethod
     def _one(text: str) -> list[float]:
         vec = [0.0] * db_mod.EMBEDDING_DIM

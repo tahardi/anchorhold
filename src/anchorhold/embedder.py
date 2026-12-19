@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import math
 import os
+import sys
+import threading
 
 from .config import DEFAULT_DB
 
@@ -24,13 +26,34 @@ def cache_dir() -> str:
 class Embedder:
     def __init__(self) -> None:
         self._model = None
+        self._loading = threading.Lock()
+        self._starting = threading.Lock()
+        self._loader: threading.Thread | None = None
 
     def _load(self):
-        if self._model is None:
-            from fastembed import TextEmbedding  # deferred: ~1-2s import + init
+        with self._loading:
+            if self._model is None:
+                from fastembed import TextEmbedding
 
-            self._model = TextEmbedding(model_name=MODEL_NAME, cache_dir=cache_dir())
+                self._model = TextEmbedding(model_name=MODEL_NAME, cache_dir=cache_dir())
         return self._model
+
+    def ready_within(self, seconds: float) -> bool:
+        if self._model is not None:
+            return True
+        with self._starting:
+            if self._loader is None or not self._loader.is_alive():
+                self._loader = threading.Thread(target=self._load_in_background, daemon=True)
+                self._loader.start()
+            loader = self._loader
+        loader.join(seconds)
+        return self._model is not None
+
+    def _load_in_background(self) -> None:
+        try:
+            self._load()
+        except Exception as e:
+            print(f"loading embedding model: {type(e).__name__}: {e}", file=sys.stderr)
 
     @property
     def model_name(self) -> str:

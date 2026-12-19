@@ -7,6 +7,7 @@ from anchorhold import db as db_mod
 from anchorhold import indexer
 from anchorhold.config import Config
 from anchorhold.embedder import Embedder
+from anchorhold.recall_query import recall_query
 from anchorhold.vault_config import VaultConfig
 
 RECALL_VAULT = Path(__file__).parent / "recall_vault"
@@ -17,8 +18,11 @@ CANDIDATES = 50
 
 
 def _note_similarities(conn, embedder: Embedder, prompt: str) -> list[tuple[str, float]]:
+    query = recall_query(prompt)
+    if query is None:
+        return []
     best: dict[str, float] = {}
-    for row in db_mod.vec_search(conn, embedder.embed_one(prompt), CANDIDATES):
+    for row in db_mod.vec_search(conn, embedder.embed_one(query), CANDIDATES):
         best.setdefault(row["path"], 1 - row["score"])
     return sorted(best.items(), key=lambda item: -item[1])
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import io
+import json
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -470,6 +471,7 @@ def test_get_shared_vault(
         pytest.param(None, "several notes match, pass vault:\npersonal: ideas.md\nshared: ideas.md", 1, id="ambiguous"),
         pytest.param("shared", "paint the fence blue", 0, id="named"),
         pytest.param("work", "no vault named: work", 1, id="unknown"),
+        pytest.param("personal", "reading note: note not found: plans.md", 1, id="other-vault"),
     ],
 )
 def test_cmd_get_vault(
@@ -483,7 +485,8 @@ def test_cmd_get_vault(
 ) -> None:
     # given
     indexer.run(conn, shared_config, embedder=embedder)
-    args = argparse.Namespace(path="ideas.md", heading=None, json=False, vault=vault)
+    path = "plans.md" if vault == "personal" else "ideas.md"
+    args = argparse.Namespace(path=path, heading=None, json=False, vault=vault)
 
     # when
     got = cli._cmd_get(conn, shared_config, args)
@@ -492,6 +495,22 @@ def test_cmd_get_vault(
     captured = capsys.readouterr()
     assert got == code
     assert want in (captured.out if code == 0 else captured.err)
+    if vault == "shared":
+        assert captured.out.startswith("# Ideas  (shared:ideas.md)\n")
+
+
+def test_cmd_get_json_names_vault(conn, shared_config, embedder, capsys: pytest.CaptureFixture[str]) -> None:
+    # given
+    indexer.run(conn, shared_config, embedder=embedder)
+    args = argparse.Namespace(path="ideas.md", heading=None, json=True, vault="shared")
+
+    # when
+    code = cli._cmd_get(conn, shared_config, args)
+
+    # then
+    got = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert (got["vault"], got["path"]) == ("shared", "ideas.md")
 
 
 @pytest.fixture
@@ -513,6 +532,7 @@ def two_vault_env(shared_config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     [
         pytest.param([], "created: personal:todo.md\n", id="default"),
         pytest.param(["--vault", "shared"], "created: shared:todo.md\n", id="shared"),
+        pytest.param(["--vault", "work"], "rejected: writing note: no vault named: work\n", id="unknown"),
     ],
 )
 def test_write_names_vault(two_vault_env, capsys: pytest.CaptureFixture[str], flags: list[str], want: str) -> None:
@@ -523,8 +543,9 @@ def test_write_names_vault(two_vault_env, capsys: pytest.CaptureFixture[str], fl
     code = cli.main(args)
 
     # then
-    assert code == 0
-    assert capsys.readouterr().out == want
+    captured = capsys.readouterr()
+    assert code == (1 if "rejected" in want else 0)
+    assert (captured.out if code == 0 else captured.err) == want
 
 
 @pytest.mark.parametrize(

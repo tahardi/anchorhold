@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from contextlib import closing
 
@@ -92,11 +93,11 @@ def _make_v1(path) -> None:
         old.commit()
 
 
-def _add_note(conn, path: str) -> None:
+def _add_note(conn, path: str, vault: str = "personal") -> None:
     with conn:
         db.upsert_note(
             conn,
-            vault="personal",
+            vault=vault,
             path=path,
             title="New",
             mtime=0.0,
@@ -150,17 +151,17 @@ def test_connect_refuses_rebuild_without_vec(monkeypatch: pytest.MonkeyPatch, tm
     path.unlink()
 
 
-def _add_chunks(conn, vault: str, vectors: list[list[float]]) -> None:
+def _add_chunks(conn, vault: str, vectors: list[list[float]], tags: list[str] | None = None) -> None:
     with conn:
         note_id = db.upsert_note(
             conn,
             vault=vault,
-            path=f"{vault}.md",
+            path=f"{vault}-{len(tags or [])}.md",
             title=vault,
             mtime=0.0,
             size=0,
             content_hash="z",
-            tags=[],
+            tags=tags or [],
             aliases=[],
             indexed_at=0.0,
         )
@@ -197,3 +198,65 @@ def test_vec_search_filters_before_limit(conn):
 
     # then
     assert [r["vault"] for r in rows] == ["shared"] * 3
+
+
+def test_vec_search_filters_tags_before_limit(conn):
+    # given
+    _add_chunks(conn, "personal", [_unit(1.0, 0.01 * (i + 1)) for i in range(60)])
+    _add_chunks(conn, "personal", [_unit(1.0, 1.0)], tags=["garden"])
+
+    # when
+    rows = db.vec_search(conn, _unit(1.0), 3, tags=["garden"])
+
+    # then
+    assert [json.loads(r["tags"]) for r in rows] == [["garden"]]
+
+
+def test_fts_search_filters_tags_before_limit(conn):
+    # given
+    _add_chunks(conn, "personal", [_unit(1.0)] * 60)
+    _add_chunks(conn, "personal", [_unit(1.0)], tags=["garden"])
+
+    # when
+    rows = db.fts_search(conn, "chunk", 3, tags=["garden"])
+
+    # then
+    assert [json.loads(r["tags"]) for r in rows] == [["garden"]]
+
+
+NOTES = [
+    ("personal", "ideas.md"),
+    ("personal", "projects/ideas.md"),
+    ("shared", "ideas.md"),
+    ("shared", "old/ideas.md"),
+    ("shared", "a/plans.md"),
+    ("personal", "b/plans.md"),
+    ("personal", "x/my_notes.md"),
+    ("personal", "x/myAnotes.md"),
+]
+
+
+@pytest.mark.parametrize(
+    "path, vault, want",
+    [
+        pytest.param("ideas.md", None, [("personal", "ideas.md"), ("shared", "ideas.md")], id="exact-first"),
+        pytest.param("ideas.md", "shared", [("shared", "ideas.md")], id="exact-in-vault"),
+        pytest.param("old/ideas.md", None, [("shared", "old/ideas.md")], id="exact-folder"),
+        pytest.param("plans.md", None, [("personal", "b/plans.md"), ("shared", "a/plans.md")], id="suffix-ordered"),
+        pytest.param("plans.md", "shared", [("shared", "a/plans.md")], id="suffix-in-vault"),
+        pytest.param("plans.md", "work", [], id="unknown-vault"),
+        pytest.param("deas.md", None, [], id="no-partial-name"),
+        pytest.param("%", None, [], id="percent-literal"),
+        pytest.param("my_notes.md", None, [("personal", "x/my_notes.md")], id="underscore-literal"),
+    ],
+)
+def test_find_notes(conn, path: str, vault: str | None, want: list[tuple[str, str]]) -> None:
+    # given
+    for note_vault, note_path in NOTES:
+        _add_note(conn, note_path, note_vault)
+
+    # when
+    rows = db.find_notes(conn, path, vault)
+
+    # then
+    assert [(r["vault"], r["path"]) for r in rows] == want

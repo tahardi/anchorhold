@@ -17,7 +17,7 @@ def locate(conn: Connection, config: Config, path: str, vault: str | None = None
         raise ReadError(f"reading note: no vault named: {vault}")
     rows = db.find_notes(conn, path, vault)
     if not rows:
-        raise ReadError(f"note not found (or ambiguous suffix): {path}")
+        raise ReadError(f"reading note: note not found: {path}")
     if len(rows) > 1:
         matches = "\n".join(f"{r['vault']}: {r['path']}" for r in rows)
         raise ReadError(f"reading note: several notes match, pass vault:\n{matches}")

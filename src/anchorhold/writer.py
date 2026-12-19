@@ -100,5 +100,5 @@ def _vault(config: Config, name: str | None) -> VaultConfig:
         return write_vault
     named = config.vault(name)
     if named is None:
-        raise WriteError(f"no vault named: {name}")
+        raise WriteError(f"writing note: no vault named: {name}")
     return named

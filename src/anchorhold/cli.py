@@ -201,7 +201,7 @@ def _cmd_get(conn, cfg, args) -> int:
     try:
         text = read_note(file, args.heading)
     except FileNotFoundError:
-        print(f"note not found (or ambiguous suffix): {args.path}", file=sys.stderr)
+        print(f"reading note: note not found: {args.path}", file=sys.stderr)
         return 1
 
     if text is None:
@@ -226,7 +226,7 @@ def _cmd_get(conn, cfg, args) -> int:
         )
         return 0
 
-    print(f"# {row['title']}  ({row['path']})")
+    print(f"# {row['title']}  ({row['vault']}:{row['path']})")
     tags = json.loads(row["tags"])
     if tags:
         print(f"tags: {', '.join(tags)}")

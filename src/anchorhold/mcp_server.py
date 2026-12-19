@@ -89,12 +89,12 @@ def anchorhold_get_note(path: str, heading: str | None = None, vault: str | None
     try:
         text = read_note(file, heading)
     except FileNotFoundError:
-        return f"note not found (or ambiguous suffix): {path}"
+        return f"reading note: note not found: {path}"
 
     if text is None:
         return f"no section matching heading: {heading}"
 
-    header = f"# {row['title']}  ({row['path']})"
+    header = f"# {row['title']}  ({row['vault']}:{row['path']})"
     tags = json.loads(row["tags"])
     if tags:
         header += f"\ntags: {', '.join(tags)}"

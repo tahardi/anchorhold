@@ -9,6 +9,7 @@ import pytest
 
 from anchorhold import cli, indexer, mcp_server
 from anchorhold import config as config_mod
+from anchorhold import db as db_mod
 from anchorhold.vault_config import VaultConfig
 
 
@@ -38,8 +39,8 @@ def test_anchorhold_get_note(indexed, vm_note: str, vm_marker: str, heading: str
 @pytest.mark.parametrize(
     "heading, want",
     [
-        (None, "# Release Steps  (plain.md)\n# Release Steps\n\nplain body\n"),
-        ("Release Steps", "# Release Steps  (plain.md)\n# Release Steps\n\nplain body"),
+        (None, "# Release Steps  (personal:plain.md)\n# Release Steps\n\nplain body\n"),
+        ("Release Steps", "# Release Steps  (personal:plain.md)\n# Release Steps\n\nplain body"),
     ],
 )
 def test_anchorhold_get_note_untagged(indexed, heading: str | None, want: str):
@@ -89,7 +90,7 @@ def test_cmd_get_untagged(indexed, config, capsys):
 
     # then
     assert code == 0
-    assert capsys.readouterr().out == "# Release Steps  (plain.md)\n# Release Steps\n\nplain body"
+    assert capsys.readouterr().out == "# Release Steps  (personal:plain.md)\n# Release Steps\n\nplain body"
 
 
 def test_cmd_get_json_keeps_leading_section(indexed, vm_note: str, vm_marker: str, config, capsys):
@@ -115,7 +116,7 @@ def test_anchorhold_get_note_missing_file(indexed, vault: Path, vm_note: str):
     got = mcp_server.anchorhold_get_note(vm_note)
 
     # then
-    assert got == f"note not found (or ambiguous suffix): {vm_note}"
+    assert got == f"reading note: note not found: {vm_note}"
 
 
 def test_cmd_get_missing_file(indexed, vault: Path, vm_note: str, config, capsys):
@@ -128,7 +129,7 @@ def test_cmd_get_missing_file(indexed, vault: Path, vm_note: str, config, capsys
 
     # then
     assert code == 1
-    assert capsys.readouterr().err == f"note not found (or ambiguous suffix): {vm_note}\n"
+    assert capsys.readouterr().err == f"reading note: note not found: {vm_note}\n"
 
 
 def test_anchorhold_get_note_unconfigured_vault(indexed, config, vault: Path):
@@ -193,6 +194,7 @@ GET_NOTE_VAULT_CASES = [
     pytest.param(None, "several notes match, pass vault:\npersonal: ideas.md\nshared: ideas.md", id="ambiguous"),
     pytest.param("shared", "paint the fence blue", id="named"),
     pytest.param("work", "no vault named: work", id="unknown"),
+    pytest.param("personal", "reading note: note not found: plans.md", id="other-vault"),
 ]
 
 
@@ -207,13 +209,15 @@ def two_vaults(conn, shared_config, embedder, monkeypatch):
 @pytest.mark.parametrize("vault, want", GET_NOTE_VAULT_CASES)
 def test_anchorhold_get_note_vault(two_vaults, vault: str | None, want: str):
     # given
-    path = "ideas.md"
+    path = "plans.md" if vault == "personal" else "ideas.md"
 
     # when
     got = mcp_server.anchorhold_get_note(path, vault=vault)
 
     # then
     assert want in got
+    if vault == "shared":
+        assert got.startswith("# Ideas  (shared:ideas.md)\n")
 
 
 @pytest.mark.parametrize("vault, written", [(None, "personal"), ("shared", "shared")])
@@ -280,3 +284,33 @@ def test_tools_report_config_error(tmp_path: Path, vault: Path, monkeypatch: pyt
     # then
     assert all(reply.startswith("reading config:") for reply in broken), broken
     assert json.loads(fixed)["vault"] == str(vault)
+
+
+def test_anchorhold_write_note_unknown_vault(two_vaults, shared_config):
+    # given
+    vault = "work"
+
+    # when
+    got = mcp_server.anchorhold_write_note("todo", "x", vault=vault)
+
+    # then
+    assert got == "rejected: writing note: no vault named: work"
+    assert not any(v.path.joinpath("todo.md").exists() for v in shared_config.vaults)
+
+
+def test_tools_report_rebuild_error(config, monkeypatch: pytest.MonkeyPatch):
+    # given
+    def refuse(path):
+        raise db_mod.RebuildError("rebuilding index: sqlite-vec did not load")
+
+    monkeypatch.setattr(mcp_server, "_cfg", None)
+    monkeypatch.setattr(mcp_server, "_conn", None)
+    monkeypatch.setattr(config_mod, "load", lambda: config)
+    monkeypatch.setattr(db_mod, "connect", refuse)
+
+    # when
+    got = mcp_server.anchorhold_status()
+
+    # then
+    assert got == "rebuilding index: sqlite-vec did not load"
+    assert mcp_server._conn is None

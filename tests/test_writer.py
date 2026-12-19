@@ -53,44 +53,56 @@ def test_unknown_mode(config):
         writer.write_note(config, "x.md", "x", mode="replace")
 
 
-def test_absolute_path_rejected(config, tmp_path):
+@pytest.fixture(params=[None, "shared"], ids=["default-vault", "shared-vault"])
+def target(request, shared_config):
+    return shared_config, request.param, shared_config.vault(request.param or "personal").path
+
+
+def test_absolute_path_rejected(target, tmp_path):
+    config, name, _ = target
     with pytest.raises(writer.WriteError, match="absolute"):
-        writer.write_note(config, str(tmp_path / "outside.md"), "x")
+        writer.write_note(config, str(tmp_path / "outside.md"), "x", vault=name)
+    assert not (tmp_path / "outside.md").exists()
 
 
-def test_parent_traversal_rejected(config, vault):
+def test_parent_traversal_rejected(target):
+    config, name, root = target
     for bad in ("../outside.md", "a/../../outside.md", ".."):
         with pytest.raises(writer.WriteError):
-            writer.write_note(config, bad, "x")
-    assert not (vault.parent / "outside.md").exists()
+            writer.write_note(config, bad, "x", vault=name)
+    assert not (root.parent / "outside.md").exists()
 
 
-def test_hidden_rejected(config):
+def test_hidden_rejected(target):
+    config, name, _ = target
     for bad in (".obsidian/snippet.md", "notes/.hidden.md"):
         with pytest.raises(writer.WriteError, match="hidden"):
-            writer.write_note(config, bad, "x")
+            writer.write_note(config, bad, "x", vault=name)
 
 
-def test_excluded_dir_rejected(config):
+def test_excluded_dir_rejected(target):
+    config, name, _ = target
     config.exclude.append("archive")
     with pytest.raises(writer.WriteError, match="excluded"):
-        writer.write_note(config, "archive/old.md", "x")
+        writer.write_note(config, "archive/old.md", "x", vault=name)
 
 
-def test_non_md_rejected(config):
+def test_non_md_rejected(target):
+    config, name, _ = target
     with pytest.raises(writer.WriteError, match="only .md"):
-        writer.write_note(config, "script.sh", "x")
+        writer.write_note(config, "script.sh", "x", vault=name)
 
 
-def test_symlink_escape_rejected(config, tmp_path, vault):
+def test_symlink_escape_rejected(target, tmp_path):
+    config, name, root = target
     outside = tmp_path / "outside"
     outside.mkdir()
     try:
-        (vault / "link").symlink_to(outside)
+        (root / "link").symlink_to(outside)
     except OSError:
         pytest.skip("creating symlinks needs Developer Mode or admin on Windows")
     with pytest.raises(writer.WriteError, match="symlink"):
-        writer.write_note(config, "link/note.md", "x")
+        writer.write_note(config, "link/note.md", "x", vault=name)
     assert not (outside / "note.md").exists()
 
 
@@ -202,57 +214,3 @@ def test_write_note_vault(
     if result:
         assert result.vault == written
         assert b"\r" not in (tmp_path / written / "inbox/idea.md").read_bytes()
-
-
-@pytest.mark.parametrize("vault", [None, "shared"])
-@pytest.mark.parametrize(
-    "bad, error",
-    [
-        ("../outside.md", "escapes"),
-        ("a/../../outside.md", "escapes"),
-        (".obsidian/snippet.md", "hidden"),
-        ("script.sh", "only .md"),
-    ],
-)
-def test_write_note_vault_guards(shared_config, tmp_path, vault: str | None, bad: str, error: str):
-    # given
-    before = sorted(tmp_path.rglob("*"))
-
-    # when
-    with pytest.raises(writer.WriteError, match=error):
-        writer.write_note(shared_config, bad, "x", vault=vault)
-
-    # then
-    assert sorted(tmp_path.rglob("*")) == before
-
-
-@pytest.mark.parametrize("vault", [None, "shared"])
-def test_write_note_vault_absolute(shared_config, tmp_path, vault: str | None):
-    # given
-    target = tmp_path / "outside.md"
-
-    # when
-    with pytest.raises(writer.WriteError, match="absolute"):
-        writer.write_note(shared_config, str(target), "x", vault=vault)
-
-    # then
-    assert not target.exists()
-
-
-@pytest.mark.parametrize("vault", [None, "shared"])
-def test_write_note_vault_symlink(shared_config, tmp_path, vault: str | None):
-    # given
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    root = shared_config.vault(vault or "personal").path
-    try:
-        (root / "link").symlink_to(outside)
-    except OSError:
-        pytest.skip("creating symlinks needs Developer Mode or admin on Windows")
-
-    # when
-    with pytest.raises(writer.WriteError, match="symlink"):
-        writer.write_note(shared_config, "link/note.md", "x", vault=vault)
-
-    # then
-    assert not (outside / "note.md").exists()

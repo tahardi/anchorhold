@@ -63,7 +63,7 @@ def search(
     keyword_wanted = mode in ("hybrid", "keyword")
 
     if keyword_wanted:
-        for rank, row in enumerate(db.fts_search(conn, query, CANDIDATES, vaults)):
+        for rank, row in enumerate(db.fts_search(conn, query, CANDIDATES, vaults, tags)):
             cid = row["id"]
             ranked[cid] = ranked.get(cid, 0.0) + 1.0 / (RRF_K + rank + 1)
             rows[cid] = row
@@ -71,7 +71,7 @@ def search(
 
     if semantic_wanted:
         emb = (embedder or Embedder()).embed_one(query)
-        for rank, row in enumerate(db.vec_search(conn, emb, CANDIDATES, vaults)):
+        for rank, row in enumerate(db.vec_search(conn, emb, CANDIDATES, vaults, tags)):
             cid = row["id"]
             ranked[cid] = ranked.get(cid, 0.0) + 1.0 / (RRF_K + rank + 1)
             rows[cid] = row
@@ -82,8 +82,6 @@ def search(
     for cid, score in sorted(ranked.items(), key=lambda kv: -kv[1]):
         row = rows[cid]
         note_tags = json.loads(row["tags"])
-        if tags and not all(t.lower() in note_tags for t in tags):
-            continue
         text = row["text"].strip().replace("\n", " ")
         results.append(
             Result(

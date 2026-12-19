@@ -264,11 +264,12 @@ def fts_search(
     query: str,
     limit: int,
     vaults: list[str] | None = None,
+    tags: list[str] | None = None,
 ) -> list[sqlite3.Row]:
     match = _fts_query(query)
     if not match:
         return []
-    where, params = _vault_filter("n.vault", vaults)
+    where, params = _note_filter(vaults, tags)
     return conn.execute(
         f"""SELECT c.*, n.vault, n.path, n.tags,
                   bm25(chunks_fts, 1.0, 2.0, 3.0, 2.5) AS score
@@ -283,8 +284,9 @@ def vec_search(
     embedding: list[float],
     limit: int,
     vaults: list[str] | None = None,
+    tags: list[str] | None = None,
 ) -> list[sqlite3.Row]:
-    where, params = _vault_filter("n.vault", vaults)
+    where, params = _note_filter(vaults, tags)
     if where:
         where = f"AND rowid IN (SELECT c.id FROM chunks c JOIN notes n ON n.id = c.note_id WHERE 1 {where})"
     return conn.execute(
@@ -300,20 +302,30 @@ def vec_search(
 def find_notes(conn: sqlite3.Connection, path: str, vault: str | None = None) -> list[sqlite3.Row]:
     if PATH_SEPARATOR == "\\":
         path = path.replace("\\", "/")
-    where, params = _vault_filter("vault", [vault] if vault else None)
+    where, params = _note_filter([vault] if vault else None, None, column="vault")
     exact = conn.execute(f"SELECT * FROM notes WHERE path=? {where} ORDER BY vault", (path, *params)).fetchall()
     if exact:
         return exact
+    suffix = "%/" + re.sub(r"([\\%_])", r"\\\1", path)
     return conn.execute(
-        f"SELECT * FROM notes WHERE path LIKE ? {where} ORDER BY vault, path",
-        (f"%{path}", *params),
+        f"SELECT * FROM notes WHERE path LIKE ? ESCAPE '\\' {where} ORDER BY vault, path",
+        (suffix, *params),
     ).fetchall()
 
 
-def _vault_filter(column: str, vaults: list[str] | None) -> tuple[str, list[str]]:
-    if vaults is None:
-        return "", []
-    return f"AND {column} IN ({','.join('?' * len(vaults))})", list(vaults)
+def _note_filter(
+    vaults: list[str] | None,
+    tags: list[str] | None,
+    column: str = "n.vault",
+) -> tuple[str, list[str]]:
+    where, params = "", []
+    if vaults is not None:
+        where += f" AND {column} IN ({','.join('?' * len(vaults))})"
+        params += vaults
+    for tag in tags or []:
+        where += " AND EXISTS (SELECT 1 FROM json_each(n.tags) WHERE value = ?)"
+        params.append(tag.lower())
+    return where, params
 
 
 def status(conn: sqlite3.Connection) -> dict:

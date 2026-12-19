@@ -2,6 +2,22 @@ import pytest
 
 from anchorhold.embedder import Embedder
 
+GARDENING = [
+    "Tomato seedlings need a sunny window and steady warmth before they move outside.",
+    "Mulch the vegetable beds with straw to keep the soil moist through the summer.",
+    "Prune the rose bushes in late winter, just above an outward facing bud.",
+    "Compost made from kitchen scraps and fallen leaves feeds the garden all season.",
+    "Water the squash at the base of the plant so the leaves stay dry and healthy.",
+    "Plant garlic cloves in autumn, pointed end up, a hand's width apart.",
+    "Aphids on the beans wash off with a firm spray from the hose.",
+    "Rotate crops each year so the same family never grows in one bed twice in a row.",
+]
+
+SOURDOUGH = (
+    "My sourdough starter lives in a jar on the counter. I feed it equal weights of flour and water "
+    "every morning, and it doubles within a few hours when it is lively enough to leaven bread."
+)
+
 
 @pytest.mark.slow
 def test_real_model_embeds_384():
@@ -19,23 +35,6 @@ def test_real_model_semantic_neighbors(conn, config):
     results = search_mod.search(conn, "vehicle upkeep", mode="semantic", embedder=e, limit=3)
     assert results
     assert results[0].path in ("daily/2026-07-30.md", "daily/2026-07-31.md")
-
-
-GARDENING = [
-    "Tomato seedlings need a sunny window and steady warmth before they move outside.",
-    "Mulch the vegetable beds with straw to keep the soil moist through the summer.",
-    "Prune the rose bushes in late winter, just above an outward facing bud.",
-    "Compost made from kitchen scraps and fallen leaves feeds the garden all season.",
-    "Water the squash at the base of the plant so the leaves stay dry and healthy.",
-    "Plant garlic cloves in autumn, pointed end up, a hand's width apart.",
-    "Aphids on the beans wash off with a firm spray from the hose.",
-    "Rotate crops each year so the same family never grows in one bed twice in a row.",
-]
-
-SOURDOUGH = (
-    "My sourdough starter lives in a jar on the counter. I feed it equal weights of flour and water "
-    "every morning, and it doubles within a few hours when it is lively enough to leaven bread."
-)
 
 
 @pytest.mark.slow

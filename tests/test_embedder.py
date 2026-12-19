@@ -47,7 +47,23 @@ def test_embedder_cache_dir(
     assert Path(calls[0]["cache_dir"]) == expected_dir
 
 
-def test_Embedder_embed_splits_long_text() -> None:
+def _unit(text: str) -> list[float]:
+    return [math.cos(len(text)), math.sin(len(text)), 0.0]
+
+
+SPACED = " ".join(f"word{i:03d}" for i in range(126))[:1000]
+UNBROKEN = "x" * 1000
+
+
+@pytest.mark.parametrize(
+    "texts, want_pieces",
+    [
+        pytest.param([SPACED], 5, id="long-text-with-spaces"),
+        pytest.param([UNBROKEN], 4, id="long-text-without-spaces"),
+        pytest.param(["short one", UNBROKEN, "another short text"], 6, id="short-and-long-in-one-call"),
+    ],
+)
+def test_Embedder_embed_splits_long_text(texts: list[str], want_pieces: int) -> None:
     # given
     inputs: list[str] = []
 
@@ -57,18 +73,23 @@ def test_Embedder_embed_splits_long_text() -> None:
 
         def embed(self, texts: list[str], **kwargs):
             inputs.extend(texts)
-            return [np.array([float(len(t)), 1.0, 0.0]) for t in texts]
+            return [np.array(_unit(t)) for t in texts]
 
     embedder = Embedder()
     embedder._model = StubModel()
-    text = " ".join(f"word{i:03d}" for i in range(126))[:1000]
 
     # when
-    vectors = embedder.embed([text])
+    vectors = embedder.embed(texts)
 
     # then
-    assert len(text) == 1000
+    assert all(len(t) < 256 or len(t) == 1000 for t in texts)
     assert all(embedder._model.token_count([i]) < 256 for i in inputs)
-    assert "".join(inputs) == text
-    assert len(vectors) == 1
-    assert math.sqrt(sum(v * v for v in vectors[0])) == pytest.approx(1.0, abs=1e-6)
+    assert "".join(inputs) == "".join(texts)
+    assert len(inputs) == want_pieces
+    assert len(vectors) == len(texts)
+    for text, vector in zip(texts, vectors, strict=True):
+        assert math.sqrt(sum(v * v for v in vector)) == pytest.approx(1.0, abs=1e-6)
+        if len(text) < 256:
+            assert vector == pytest.approx(_unit(text))
+    if " " not in "".join(texts):
+        assert max(len(i) for i in inputs) - min(len(i) for i in inputs) <= 1

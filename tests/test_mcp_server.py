@@ -296,8 +296,8 @@ def test_anchorhold_recall_match(recall_server, notice: bool, agents: bool):
     logs = list(recall_log.LOG_DIR.glob("recall-*.jsonl"))
     assert len(logs) == 1
     lines = [json.loads(line) for line in logs[0].read_text(encoding="utf-8").splitlines()]
-    assert [(line["session_id"], line["path"], line["heading"], line["agent"]) for line in lines] == [
-        ("session-1", "tomatoes.md", "Tomatoes", None)
+    assert [(line["session_id"], line["path"], line["heading"], line["agent"], line["search"]) for line in lines] == [
+        ("session-1", "tomatoes.md", "Tomatoes", None, "prompt")
     ]
     assert "tomato plants" not in logs[0].read_text(encoding="utf-8")
 
@@ -339,13 +339,13 @@ def test_anchorhold_recall_agent(recall_server, embedder, monkeypatch, capsys, s
 
 
 @pytest.mark.parametrize(
-    "task, description",
+    "task, description, want_search",
     [
-        pytest.param(PROMPT, "Tomato care", id="whole-task"),
-        pytest.param(LONG_TASK, "Tomato care", id="long-task-first-sentence"),
-        pytest.param(BOILERPLATE, "prune tomato plants", id="long-task-description"),
-        pytest.param(LONG_TASK, None, id="no-description"),
-        pytest.param(LONG_TASK, 7, id="description-not-text"),
+        pytest.param(PROMPT, "Tomato care", "prompt", id="whole-task"),
+        pytest.param(LONG_TASK, "Tomato care", "first_sentence", id="long-task-first-sentence"),
+        pytest.param(BOILERPLATE, "prune tomato plants", "description", id="long-task-description"),
+        pytest.param(LONG_TASK, None, "first_sentence", id="no-description"),
+        pytest.param(LONG_TASK, 7, "first_sentence", id="description-not-text"),
     ],
 )
 @pytest.mark.parametrize(
@@ -363,6 +363,7 @@ def test_anchorhold_recall_agent_match(
     want_agent: str,
     task: str,
     description: str | int | None,
+    want_search: str,
 ):
     # given
     recall_server.recall_notice = notice
@@ -391,8 +392,8 @@ def test_anchorhold_recall_agent_match(
     assert got.get("systemMessage") == (want_notice if notice else None)
     logs = list(recall_log.LOG_DIR.glob("recall-*.jsonl"))
     lines = [json.loads(line) for line in logs[0].read_text(encoding="utf-8").splitlines()]
-    assert [(line["session_id"], line["path"], line["agent"]) for line in lines] == [
-        ("session-1", "tomatoes.md", want_agent)
+    assert [(line["session_id"], line["path"], line["agent"], line["search"]) for line in lines] == [
+        ("session-1", "tomatoes.md", want_agent, want_search)
     ]
 
 

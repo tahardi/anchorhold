@@ -234,15 +234,50 @@ def test_recall_agent_fresh(make_index, embedder):
 
 
 @pytest.mark.parametrize(
-    "prompt, agent, extra, want_paths",
+    "prompt, agent, extra, want_paths, want_search",
     [
-        pytest.param(LONG_TASK, "Explore", (), None, id="whole-task-misses"),
-        pytest.param(LONG_TASK, None, (), None, id="typed-unchanged"),
-        pytest.param(LONG_TASK, "Explore", (first_sentence(LONG_TASK),), ["tomatoes.md"], id="first-sentence-matches"),
-        pytest.param(BOILERPLATE, "Explore", ("prune the tomato plants",), ["tomatoes.md"], id="description-matches"),
-        pytest.param(BOILERPLATE, "Explore", ("Find HTTP retry logic",), None, id="unrelated-long-task"),
-        pytest.param("feed the hungry cat tonight", "Explore", ("tomatoes",), ["cats.md"], id="short-extra-skipped"),
-        pytest.param(PROMPT, "Explore", (PROMPT,), ["tomatoes.md"], id="same-section-once"),
+        pytest.param(LONG_TASK, "Explore", (), None, None, id="whole-task-misses"),
+        pytest.param(LONG_TASK, None, (), None, None, id="typed-unchanged"),
+        pytest.param(
+            LONG_TASK,
+            "Explore",
+            (("first_sentence", first_sentence(LONG_TASK)),),
+            ["tomatoes.md"],
+            "first_sentence",
+            id="first-sentence-matches",
+        ),
+        pytest.param(
+            BOILERPLATE,
+            "Explore",
+            (("description", "prune the tomato plants"),),
+            ["tomatoes.md"],
+            "description",
+            id="description-matches",
+        ),
+        pytest.param(
+            BOILERPLATE,
+            "Explore",
+            (("description", "Find HTTP retry logic"),),
+            None,
+            None,
+            id="unrelated-long-task",
+        ),
+        pytest.param(
+            "feed the hungry cat tonight",
+            "Explore",
+            (("description", "tomatoes"),),
+            ["cats.md"],
+            "prompt",
+            id="short-extra-skipped",
+        ),
+        pytest.param(
+            PROMPT,
+            "Explore",
+            (("first_sentence", PROMPT),),
+            ["tomatoes.md"],
+            "prompt",
+            id="same-text-searched-once",
+        ),
     ],
 )
 def test_recall_extra(
@@ -250,8 +285,9 @@ def test_recall_extra(
     embedder,
     prompt: str,
     agent: str | None,
-    extra: tuple[str, ...],
+    extra: tuple[tuple[str, str], ...],
     want_paths: list[str] | None,
+    want_search: str | None,
 ):
     # given
     config, conn = make_index({"personal": {"tomatoes.md": TOMATO, "cats.md": CATS}}, min_similarity=0.25)
@@ -264,6 +300,7 @@ def test_recall_extra(
         assert found is None
     else:
         assert [hit.path for hit in found.hits] == want_paths
+        assert [hit.search for hit in found.hits] == [want_search]
 
 
 def test_recall_extra_merge(make_index, embedder):
@@ -271,14 +308,15 @@ def test_recall_extra_merge(make_index, embedder):
     config, conn = make_index({"personal": {"tomatoes.md": TOMATO, "cats.md": CATS}}, min_similarity=0.25)
     recall = Recall(config, embedder)
     alone = [recall.find(conn, text, "s1", agent="Explore") for text in (PROMPT, "prune tomato plants")]
-    assert alone[0].hits[0].similarity != alone[1].hits[0].similarity
+    assert alone[0].hits[0].similarity < alone[1].hits[0].similarity
 
     # when
-    found = recall.find(conn, PROMPT, "s1", agent="Explore", extra=("prune tomato plants",))
+    found = recall.find(conn, PROMPT, "s1", agent="Explore", extra=(("description", "prune tomato plants"),))
 
     # then
     assert [hit.path for hit in found.hits] == ["tomatoes.md"]
-    assert found.hits[0].similarity == max(f.hits[0].similarity for f in alone)
+    assert found.hits[0].similarity == alone[1].hits[0].similarity
+    assert found.hits[0].search == "description"
 
 
 def test_recall_extra_sort_and_cap(make_index, embedder):
@@ -298,7 +336,7 @@ def test_recall_extra_sort_and_cap(make_index, embedder):
         "feed the cat twice",
         "s1",
         agent="Explore",
-        extra=("prune tomato plants", "bake sourdough bread"),
+        extra=(("description", "prune tomato plants"), ("first_sentence", "bake sourdough bread")),
     )
 
     # then

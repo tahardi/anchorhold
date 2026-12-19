@@ -26,6 +26,7 @@ class Hit:
     tags: list[str]
     text: str
     similarity: float
+    search: str = "prompt"
 
     @property
     def section(self) -> tuple[str, str, str]:
@@ -55,15 +56,19 @@ class Recall:
         prompt: str,
         session_id: str,
         agent: str | None = None,
-        extra: tuple[str, ...] = (),
+        extra: tuple[tuple[str, str], ...] = (),
     ) -> Found | None:
         vaults = [v.name for v in self._config.vaults if v.recall]
-        queries = list(dict.fromkeys(q for q in map(recall_query, (prompt, *extra)) if q is not None))
+        queries: dict[str, str] = {}
+        for search, text in (("prompt", prompt), *extra):
+            query = recall_query(text)
+            if query is not None:
+                queries.setdefault(query, search)
         if not self._config.recall_enabled or not vaults or not queries:
             return None
         seen = set() if agent is not None else self._seen.setdefault(session_id, set())
         best: dict[tuple[str, str, str], Hit] = {}
-        for query in queries:
+        for query, search in queries.items():
             for row in db.vec_search(conn, self._embedder.embed_one(query), CANDIDATES, vaults):
                 hit = Hit(
                     vault=row["vault"],
@@ -72,6 +77,7 @@ class Recall:
                     tags=json.loads(row["tags"]),
                     text=row["text"].strip(),
                     similarity=1.0 - row["score"],
+                    search=search,
                 )
                 if hit.section not in best or hit.similarity > best[hit.section].similarity:
                     best[hit.section] = hit

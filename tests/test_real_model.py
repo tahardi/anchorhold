@@ -108,8 +108,8 @@ def test_agent_recall_long_task(tmp_path):
     embedder = Embedder()
     indexer.run(conn, config, embedder=embedder)
     recall = Recall(config, embedder)
-    extra = ("Find tomato pruning method", first_sentence(HAND_TEST_TASK))
-    unrelated_extra = ("Find HTTP retry logic", first_sentence(UNRELATED_TASK))
+    extra = (("description", "Find tomato pruning method"), ("first_sentence", first_sentence(HAND_TEST_TASK)))
+    unrelated_extra = (("description", "Find HTTP retry logic"), ("first_sentence", first_sentence(UNRELATED_TASK)))
 
     # when
     alone = recall.find(conn, HAND_TEST_TASK, "s1", agent="Explore")

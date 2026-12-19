@@ -232,12 +232,12 @@ def anchorhold_recall_agent(tool_input: dict, session_id: str = "") -> str:
     if not isinstance(prompt, str) or not prompt:
         return "{}"
     description = tool_input.get("description")
-    extra = (description,) if isinstance(description, str) and description else ()
+    extra = (("description", description),) if isinstance(description, str) and description else ()
     got = _find(
         prompt,
         session_id,
         agent=str(tool_input.get("subagent_type") or "general-purpose"),
-        extra=(*extra, first_sentence(prompt)),
+        extra=(*extra, ("first_sentence", first_sentence(prompt))),
     )
     if got is None:
         return "{}"
@@ -257,7 +257,7 @@ def _find(
     prompt: str,
     session_id: str,
     agent: str | None = None,
-    extra: tuple[str, ...] = (),
+    extra: tuple[tuple[str, str], ...] = (),
 ) -> tuple[config_mod.Config, Found] | None:
     global _recall
     try:

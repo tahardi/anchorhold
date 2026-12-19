@@ -37,6 +37,7 @@ def write(
                     "heading": hit.heading,
                     "similarity": round(hit.similarity, 4),
                     "agent": agent,
+                    "search": hit.search,
                 }
                 f.write(json.dumps(line) + "\n")
     except OSError as e:

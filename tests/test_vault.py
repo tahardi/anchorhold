@@ -51,16 +51,17 @@ def test_scan_skips(tmp_path: Path) -> None:
     (root / "linked.md").symlink_to(outside / "elsewhere.md")
     _link_folder(root / "linked", outside)
     locked = root / "locked"
-    locked.mkdir()
-    (locked / "hidden-away.md").write_text("# Hidden\n", encoding="utf-8", newline="")
     if sys.platform != "win32":
+        locked.mkdir()
+        (locked / "hidden-away.md").write_text("# Hidden\n", encoding="utf-8", newline="")
         locked.chmod(0)
 
     # when
     try:
         result = vault.scan(VaultConfig("personal", root), [])
     finally:
-        locked.chmod(0o755)
+        if locked.exists():
+            locked.chmod(0o755)
 
     # then
     assert [n.path for n in result.notes] == ["plan.md"]

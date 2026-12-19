@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
 
+from .online_only import is_online_only
+from .skipped_file import SkippedFile, SkipReason
 from .vault_config import VaultConfig
 
+_JUNCTION_TAG = 0xA0000003
 _INLINE_TAG = re.compile(r"(?:^|\s)#([A-Za-z0-9_][\w/-]*)")
 _H1 = re.compile(r"^#\s+(.+?)\s*$", re.MULTILINE)
 
@@ -33,31 +37,60 @@ class ParsedNote:
     content_hash: str = ""
 
 
-def scan(vault: VaultConfig, exclude: list[str]) -> list[NoteFile]:
-    """Walk the vault for .md files, pruning excluded directory names."""
+@dataclass
+class ScanResult:
+    notes: list[NoteFile] = field(default_factory=list)
+    skipped: list[SkippedFile] = field(default_factory=list)
+    links: int = 0
+    complete: bool = True
+
+
+def scan(vault: VaultConfig, exclude: list[str]) -> ScanResult:
     excluded = set(exclude)
-    notes: list[NoteFile] = []
+    result = ScanResult()
 
-    def walk(d: Path) -> None:
-        for entry in sorted(d.iterdir()):
-            if entry.name in excluded or entry.name.startswith("."):
+    def walk(folder: str) -> None:
+        try:
+            with os.scandir(folder) as listing:
+                entries = sorted(listing, key=lambda e: e.name)
+        except OSError:
+            result.complete = False
+            return
+        for entry in entries:
+            if entry.name in excluded or entry.name.startswith((".", "~$")):
                 continue
-            if entry.is_dir():
-                walk(entry)
-            elif entry.is_file() and entry.suffix.lower() == ".md":
-                st = entry.stat()
-                notes.append(
-                    NoteFile(
-                        path=entry.relative_to(vault.path).as_posix(),
-                        abs_path=entry,
-                        mtime=st.st_mtime,
-                        size=st.st_size,
-                        vault=vault.name,
-                    )
-                )
+            if _is_link(entry):
+                result.links += 1
+            elif entry.is_dir(follow_symlinks=False):
+                walk(entry.path)
+            elif entry.name.lower().endswith(".md") and entry.is_file(follow_symlinks=False):
+                _add(vault, entry, result)
 
-    walk(vault.path)
-    return notes
+    walk(str(vault.path))
+    return result
+
+
+def _add(vault: VaultConfig, entry: os.DirEntry, result: ScanResult) -> None:
+    st = entry.stat(follow_symlinks=False)
+    path = Path(entry.path).relative_to(vault.path).as_posix()
+    reason = None
+    if "conflicted copy" in entry.name.lower():
+        reason = SkipReason.CONFLICTED
+    elif is_online_only(st):
+        reason = SkipReason.ONLINE_ONLY
+    if reason:
+        result.skipped.append(SkippedFile(vault.name, path, reason, st.st_size, st.st_mtime))
+    else:
+        result.notes.append(NoteFile(path, Path(entry.path), st.st_mtime, st.st_size, vault.name))
+
+
+def _is_link(entry: os.DirEntry) -> bool:
+    if entry.is_symlink():
+        return True
+    is_junction = getattr(entry, "is_junction", None)
+    if is_junction is not None:
+        return is_junction()
+    return getattr(entry.stat(follow_symlinks=False), "st_reparse_tag", 0) == _JUNCTION_TAG
 
 
 def parse(note: NoteFile) -> ParsedNote:

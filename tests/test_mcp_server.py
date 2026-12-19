@@ -702,3 +702,19 @@ def test_instructions(phrase: str):
         assert name in text
     assert "anchorhold_recall" not in text
     assert phrase in text
+
+
+def test_status_per_vault(skipped_index, monkeypatch: pytest.MonkeyPatch):
+    # given
+    config, want = skipped_index
+    conn = db_mod.connect(config.db)
+    monkeypatch.setattr(mcp_server, "_cfg", config)
+    monkeypatch.setattr(mcp_server, "_conn", conn)
+
+    # when
+    got = json.loads(mcp_server.anchorhold_status())
+    conn.close()
+
+    # then
+    assert got["vaults"] == want
+    assert [w for w in got["warnings"] if "available offline" in w]

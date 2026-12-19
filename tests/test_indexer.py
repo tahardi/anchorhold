@@ -1,11 +1,14 @@
 import os
 import shutil
 import time
+from pathlib import Path
 
 import pytest
 
 from anchorhold import db as db_mod
 from anchorhold import indexer
+from anchorhold import search as search_mod
+from anchorhold import vault as vault_mod
 from anchorhold.vault_config import VaultConfig
 
 
@@ -206,3 +209,97 @@ def test_run_reports_deleted_files(conn, shared_config, embedder, deleted, remai
     # then
     assert _notes(conn) == remaining
     assert stats.deleted == 1
+
+
+@pytest.fixture
+def online_only(monkeypatch):
+    mtimes: set[float] = set()
+    monkeypatch.setattr(vault_mod, "is_online_only", lambda st: st.st_mtime in mtimes)
+
+    def mark(path, mtime: float) -> None:
+        os.utime(path, (mtime, mtime))
+        mtimes.add(mtime)
+
+    return mark
+
+
+def _skipped(conn) -> list[tuple[str, str]]:
+    return [(r["path"], r["reason"]) for r in db_mod.list_skipped(conn)]
+
+
+def test_run_online_only(conn, config, embedder, vault, online_only, monkeypatch):
+    # given
+    indexer.run(conn, config, embedder=embedder)
+    (vault / "offline.md").write_text("# Offline\n\nwater the ferns\n", encoding="utf-8", newline="")
+    online_only(vault / "offline.md", 2_000_000_000.0)
+    online_only(vault / "recipes.md", 2_000_000_001.0)
+
+    def refuse(path):
+        raise AssertionError(f"opened {path}")
+
+    monkeypatch.setattr(Path, "read_bytes", refuse)
+
+    # when
+    stats = indexer.run(conn, config, embedder=embedder)
+
+    # then
+    assert (stats.added, stats.updated, stats.deleted) == (0, 0, 0)
+    assert _skipped(conn) == [("offline.md", "online-only"), ("recipes.md", "online-only")]
+    assert [r.path for r in search_mod.search(conn, "autolyse", mode="keyword")] == ["recipes.md"]
+
+
+def test_run_incomplete_scan_deletes_nothing(conn, config, embedder, vault, monkeypatch):
+    # given
+    indexer.run(conn, config, embedder=embedder)
+    scan = vault_mod.scan
+
+    def partial(vault_config, exclude):
+        result = scan(vault_config, exclude)
+        result.notes = [n for n in result.notes if not n.path.startswith("projects/")]
+        result.complete = False
+        return result
+
+    monkeypatch.setattr(vault_mod, "scan", partial)
+
+    # when
+    stats = indexer.run(conn, config, embedder=embedder)
+
+    # then
+    assert stats.deleted == 0
+    assert db_mod.status(conn)["notes"] == 7
+    assert any("could not be read" in w for w in stats.warnings)
+
+
+def _download(path) -> None:
+    os.utime(path, (2_100_000_000.0, 2_100_000_000.0))
+
+
+def _delete(path) -> None:
+    path.unlink()
+
+
+@pytest.mark.parametrize(
+    "name, change, indexed",
+    [
+        pytest.param("garden.md", _download, ["garden.md"], id="becomes-usable"),
+        pytest.param("garden.md", _delete, [], id="online-only-deleted"),
+        pytest.param("garden (conflicted copy 2026-12-01).md", _delete, [], id="conflicted-deleted"),
+    ],
+)
+def test_run_clears_skip_record(conn, config, embedder, vault, online_only, name, change, indexed):
+    # given
+    path = vault / name
+    path.write_text("# Garden\n\nplant tomatoes\n", encoding="utf-8", newline="")
+    if "conflicted" not in name:
+        online_only(path, 2_000_000_000.0)
+    indexer.run(conn, config, embedder=embedder)
+    assert len(_skipped(conn)) == 1
+    assert not search_mod.search(conn, "tomatoes", mode="keyword")
+
+    # when
+    change(path)
+    indexer.run(conn, config, embedder=embedder)
+
+    # then
+    assert _skipped(conn) == []
+    assert [r.path for r in search_mod.search(conn, "tomatoes", mode="keyword")] == indexed

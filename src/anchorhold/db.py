@@ -14,6 +14,12 @@ import sqlite3
 import struct
 from collections.abc import Iterator
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+from .skipped_file import SkippedFile
+
+if TYPE_CHECKING:
+    from .config import Config
 
 SCHEMA_VERSION = "2"
 EMBEDDING_DIM = 384
@@ -34,6 +40,15 @@ CREATE TABLE IF NOT EXISTS notes(
   aliases TEXT NOT NULL DEFAULT '[]',
   indexed_at REAL NOT NULL,
   UNIQUE(vault, path)
+);
+
+CREATE TABLE IF NOT EXISTS skipped(
+  vault TEXT NOT NULL,
+  path TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  mtime REAL NOT NULL,
+  PRIMARY KEY(vault, path)
 );
 
 CREATE TABLE IF NOT EXISTS chunks(
@@ -148,7 +163,7 @@ def _drop_tables(conn: sqlite3.Connection) -> None:
     has_vec_table = conn.execute("SELECT 1 FROM sqlite_master WHERE name='chunks_vec'").fetchone()
     if has_vec_table and not conn.has_vec_ext:
         raise RebuildError("rebuilding index: sqlite-vec did not load, so the old vector table cannot be dropped")
-    for table in ["chunks_vec", "chunks_fts", "chunks", "notes", "meta"]:
+    for table in ["chunks_vec", "chunks_fts", "chunks", "notes", "skipped", "meta"]:
         conn.execute(f"DROP TABLE IF EXISTS {table}")
 
 
@@ -249,6 +264,18 @@ def insert_embeddings(conn: sqlite3.Connection, ids: list[int], vectors: list[li
     )
 
 
+def replace_skipped(conn: sqlite3.Connection, vault: str, files: list[SkippedFile]) -> None:
+    conn.execute("DELETE FROM skipped WHERE vault=?", (vault,))
+    conn.executemany(
+        "INSERT INTO skipped(vault, path, reason, size, mtime) VALUES(?,?,?,?,?)",
+        [(f.vault, f.path, str(f.reason), f.size, f.mtime) for f in files],
+    )
+
+
+def list_skipped(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute("SELECT * FROM skipped ORDER BY vault, path").fetchall()
+
+
 def unembedded_chunk_ids(conn: sqlite3.Connection) -> list[int]:
     return [
         r["id"]
@@ -342,7 +369,27 @@ def status(conn: sqlite3.Connection) -> dict:
         "schema_version": get_meta(conn, "schema_version"),
         "model": get_meta(conn, "model"),
         "last_index_at": get_meta(conn, "last_index_at"),
+        "warnings": json.loads(get_meta(conn, "warnings") or "[]"),
     }
+
+
+def vault_status(conn: sqlite3.Connection, config: Config) -> list[dict]:
+    notes = dict(conn.execute("SELECT vault, COUNT(*) FROM notes GROUP BY vault").fetchall())
+    skipped: dict[str, dict[str, int]] = {}
+    for row in conn.execute("SELECT vault, reason, COUNT(*) c FROM skipped GROUP BY vault, reason ORDER BY reason"):
+        skipped.setdefault(row["vault"], {})[row["reason"]] = row["c"]
+    return [
+        {
+            "name": v.name,
+            "path": str(v.path),
+            "exists": v.path.is_dir(),
+            "shared": v.shared,
+            "notes": notes.get(v.name, 0),
+            "links": int(get_meta(conn, f"links:{v.name}") or 0),
+            "skipped": skipped.get(v.name, {}),
+        }
+        for v in config.vaults
+    ]
 
 
 def _fts_query(query: str) -> str:

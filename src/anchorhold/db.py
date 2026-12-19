@@ -12,6 +12,7 @@ import os
 import re
 import sqlite3
 import struct
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
     from .config import Config
 
 SCHEMA_VERSION = "2"
+WAL_WAIT_SECONDS = 5.0
 EMBEDDING_DIM = 384
 PATH_SEPARATOR = os.sep
 
@@ -105,11 +107,23 @@ class Connection(sqlite3.Connection):
     has_vec_ext: bool = False
 
 
+def _use_wal(conn: Connection) -> None:
+    deadline = time.monotonic() + WAL_WAIT_SECONDS
+    while True:
+        try:
+            conn.execute("PRAGMA journal_mode=WAL")
+            return
+        except sqlite3.OperationalError as e:
+            if "locked" not in str(e) or time.monotonic() > deadline:
+                raise
+            time.sleep(0.05)
+
+
 def connect(db_path: Path) -> Connection:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path, factory=Connection)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
+    _use_wal(conn)
     conn.execute("PRAGMA foreign_keys=ON")
     conn.enable_load_extension(True)
     try:

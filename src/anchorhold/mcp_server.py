@@ -15,6 +15,7 @@ from . import config as config_mod
 from . import db as db_mod
 from . import recall_log
 from .embedder import Embedder
+from .index_lock import IndexBusyError
 from .note_parts import leading_line, section_list, split_parts
 from .reader import ReadError, locate, read_note
 from .recall import Found, Recall
@@ -173,7 +174,8 @@ def anchorhold_write_note(path: str, content: str, mode: str = "create", vault: 
     names a vault, such as a shared one. path is vault-relative (".md" added if missing); writes outside the
     vault, into hidden/excluded dirs, or to non-.md files are rejected.
     mode: "create" (default, fails if the note exists), "overwrite", or
-    "append". The index refreshes immediately, so the note is searchable.
+    "append". The index refreshes immediately, so the note is searchable, unless another index run is busy:
+    then the note is still saved and the reply says the index will catch up.
     """
     from . import indexer, writer
 
@@ -185,12 +187,14 @@ def anchorhold_write_note(path: str, content: str, mode: str = "create", vault: 
         result = writer.write_note(cfg, path, content, mode=mode, vault=vault)
     except writer.WriteError as e:
         return f"rejected: {e}"
-    stats = indexer.run(conn, cfg, embedder=_embedder)
+    saved = {"vault": result.vault, "written": result.path, "created": result.created}
+    try:
+        stats = indexer.run(conn, cfg, embedder=_embedder, lock_timeout=indexer.SAVE_LOCK_TIMEOUT)
+    except IndexBusyError:
+        return json.dumps({**saved, "index": "saved; the index will catch up"})
     return json.dumps(
         {
-            "vault": result.vault,
-            "written": result.path,
-            "created": result.created,
+            **saved,
             "index": {"added": stats.added, "updated": stats.updated, "embedded": stats.embedded},
             "warnings": stats.warnings,
         }

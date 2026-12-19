@@ -13,9 +13,11 @@ from typing import TextIO
 from . import config as config_mod
 from . import db as db_mod
 from .chunker import sections
+from .index_lock import IndexBusyError
 from .reader import ReadError, locate, match_sections, read_note
 
 MAX_LOG_BYTES = 1_000_000
+WAIT_NOTICE_SECONDS = 1.0
 LOG_PATH = Path("~/.local/state/anchorhold/cron.log").expanduser()
 
 
@@ -125,7 +127,11 @@ def _run_index(cfg: config_mod.Config, args: argparse.Namespace) -> int:
 
     conn = db_mod.connect(cfg.db)
     try:
-        stats = indexer.run(conn, cfg, full=args.full)
+        try:
+            stats = indexer.run(conn, cfg, full=args.full, lock_timeout=WAIT_NOTICE_SECONDS)
+        except IndexBusyError:
+            print("waiting for another index run", file=sys.stderr)
+            stats = indexer.run(conn, cfg, full=args.full)
     finally:
         conn.close()
     for w in stats.warnings:
@@ -158,7 +164,10 @@ def _cmd_write(cfg, args) -> int:
         return 0
     conn = db_mod.connect(cfg.db)
     try:
-        stats = indexer.run(conn, cfg)
+        stats = indexer.run(conn, cfg, lock_timeout=indexer.SAVE_LOCK_TIMEOUT)
+    except IndexBusyError:
+        print("saved; the index will catch up", file=sys.stderr)
+        return 0
     finally:
         conn.close()
     for w in stats.warnings:

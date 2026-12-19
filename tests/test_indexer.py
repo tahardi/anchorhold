@@ -2,6 +2,7 @@ import os
 import shutil
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ from anchorhold import db as db_mod
 from anchorhold import indexer
 from anchorhold import search as search_mod
 from anchorhold import vault as vault_mod
+from anchorhold.index_lock import IndexBusyError, index_lock
 from anchorhold.vault_config import VaultConfig
 
 
@@ -419,3 +421,50 @@ def test_run_clears_skip_record(conn, config, embedder, vault, online_only, name
     # then
     assert _skipped(conn) == []
     assert [r.path for r in search_mod.search(conn, "tomatoes", mode="keyword")] == indexed
+
+
+def test_run_busy(conn, config, embedder):
+    # given
+    held = index_lock(config.db)
+
+    # when
+    with held, pytest.raises(IndexBusyError):
+        indexer.run(conn, config, embedder=embedder, lock_timeout=0.1)
+
+    # then
+    assert db_mod.status(conn)["notes"] == 0
+    assert indexer.run(conn, config, embedder=embedder, lock_timeout=0.1).added == 7
+
+
+def test_run_releases_lock_after_failure(conn, config, embedder, monkeypatch):
+    # given
+    def fail(*args) -> None:
+        raise RuntimeError("scan failed")
+
+    monkeypatch.setattr(indexer, "_remove_unconfigured", fail)
+
+    # when
+    with pytest.raises(RuntimeError, match="scan failed"):
+        indexer.run(conn, config, embedder=embedder)
+
+    # then
+    monkeypatch.undo()
+    assert indexer.run(conn, config, embedder=embedder, lock_timeout=0.1).added == 7
+
+
+def test_run_together(config, embedder):
+    # given
+    def index() -> indexer.IndexStats:
+        c = db_mod.connect(config.db)
+        try:
+            return indexer.run(c, config, embedder=embedder)
+        finally:
+            c.close()
+
+    # when
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        runs = [pool.submit(index) for _ in range(2)]
+        stats = [r.result(timeout=60) for r in runs]
+
+    # then
+    assert sorted(s.added for s in stats) == [0, 7]

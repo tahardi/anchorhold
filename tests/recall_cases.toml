@@ -1,6 +1,3 @@
-# Prompts for measuring the recall threshold. A case with a note should add that note; a case without one should add
-# nothing. Do not edit these to make the measurement pass.
-
 [[cases]]
 prompt = "Our experiment dashboard shows variant B ahead after three days. Can I call it now or do I need to wait?"
 note = "stats/bayesian-ab-tests.md"

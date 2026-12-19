@@ -3,7 +3,8 @@
 Line scanner: strips YAML frontmatter, ignores headings inside fenced code
 blocks, splits on ATX headings while tracking a heading stack so each chunk
 carries its full heading path ("Setup > Docker > Volumes"). Sections larger
-than MAX_CHUNK_CHARS are split at blank lines with a small overlap.
+than MAX_CHUNK_CHARS are split at the last blank line, line break, sentence
+end, or space that fits, with a small overlap.
 
 Known limitations (by design): setext headings and Obsidian %% comments are
 not special-cased; they merge into the enclosing chunk.
@@ -14,11 +15,13 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-MAX_CHUNK_CHARS = 2000
-OVERLAP_CHARS = 200
+MAX_CHUNK_CHARS = 700
+OVERLAP_CHARS = 100
 
 _ATX = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 _FENCE = re.compile(r"^(\s{0,3})(`{3,}|~{3,})")
+_SPACE = re.compile(r"\s")
+_SENTENCE_ENDS = (". ", "? ", "! ")
 
 
 @dataclass
@@ -110,16 +113,20 @@ def chunk(text: str) -> list[Chunk]:
 
 
 def _split_large(body: str) -> list[str]:
-    if len(body) <= MAX_CHUNK_CHARS:
-        return [body]
     parts: list[str] = []
-    paragraphs = body.split("\n\n")
-    cur = ""
-    for para in paragraphs:
-        if cur and len(cur) + len(para) + 2 > MAX_CHUNK_CHARS:
-            parts.append(cur)
-            cur = cur[-OVERLAP_CHARS:] + "\n\n" if len(cur) > OVERLAP_CHARS else ""
-        cur = f"{cur}{para}\n\n" if cur else f"{para}\n\n"
-    if cur.strip():
-        parts.append(cur.rstrip())
-    return [p.rstrip() for p in parts if p.strip()]
+    start = 0
+    while len(body) - start > MAX_CHUNK_CHARS:
+        cut = _cut(body, start + OVERLAP_CHARS + 1, start + MAX_CHUNK_CHARS)
+        parts.append(body[start:cut])
+        space = _SPACE.search(body, cut - OVERLAP_CHARS, cut)
+        start = space.end() if space else cut - OVERLAP_CHARS
+    parts.append(body[start:])
+    return [p.strip() for p in parts if p.strip()]
+
+
+def _cut(body: str, lo: int, hi: int) -> int:
+    for seps, after in ((("\n\n",), 0), (("\n",), 0), (_SENTENCE_ENDS, 1), ((" ",), 0)):
+        found = max(body.rfind(sep, lo, hi) for sep in seps)
+        if found >= 0:
+            return found + after
+    return hi

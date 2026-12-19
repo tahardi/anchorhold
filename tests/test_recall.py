@@ -11,7 +11,7 @@ from anchorhold import db as db_mod
 from anchorhold import indexer
 from anchorhold.config import Config
 from anchorhold.embedder import Embedder
-from anchorhold.recall import Recall
+from anchorhold.recall import MAX_SNIPPETS, Recall
 from anchorhold.recall_query import first_sentence
 from anchorhold.vault_config import VaultConfig
 
@@ -271,6 +271,7 @@ def test_recall_extra_merge(make_index, embedder):
     config, conn = make_index({"personal": {"tomatoes.md": TOMATO, "cats.md": CATS}}, min_similarity=0.25)
     recall = Recall(config, embedder)
     alone = [recall.find(conn, text, "s1", agent="Explore") for text in (PROMPT, "prune tomato plants")]
+    assert alone[0].hits[0].similarity != alone[1].hits[0].similarity
 
     # when
     found = recall.find(conn, PROMPT, "s1", agent="Explore", extra=("prune tomato plants",))
@@ -278,7 +279,6 @@ def test_recall_extra_merge(make_index, embedder):
     # then
     assert [hit.path for hit in found.hits] == ["tomatoes.md"]
     assert found.hits[0].similarity == max(f.hits[0].similarity for f in alone)
-    assert alone[0].hits[0].similarity != alone[1].hits[0].similarity
 
 
 def test_recall_extra_sort_and_cap(make_index, embedder):
@@ -303,7 +303,7 @@ def test_recall_extra_sort_and_cap(make_index, embedder):
 
     # then
     similarities = [hit.similarity for hit in found.hits]
-    assert len(found.hits) == 3
+    assert len(found.hits) == MAX_SNIPPETS
     assert similarities == sorted(similarities, reverse=True)
     assert {"tomatoes.md", "cats.md", "bread.md"} == {hit.path for hit in found.hits}
 

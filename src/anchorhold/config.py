@@ -72,7 +72,12 @@ def _config(data: dict) -> Config:
         db = _path(env_db) if env_db else ENV_DB
     else:
         vaults = _vaults(data)
-        db = _path(env_db) if env_db else _path(_text(data["db"], "db")) if "db" in data else DEFAULT_DB
+        if env_db:
+            db = _path(env_db)
+        elif "db" in data:
+            db = _path(_text(data["db"], "db"))
+        else:
+            db = DEFAULT_DB
 
     index = data.get("index", {})
     search = data.get("search", {})
@@ -95,8 +100,11 @@ def _vaults(data: dict) -> list[VaultConfig]:
         raise ConfigError("found both vault and [[vaults]]; keep only one")
     if "vault" in data:
         return [VaultConfig(DEFAULT_VAULT_NAME, _path(_text(data["vault"], "vault")))]
+    entries = data.get("vaults", [])
+    if not isinstance(entries, list):
+        raise ConfigError("vaults must be a list of [[vaults]] tables (use double brackets)")
     vaults: list[VaultConfig] = []
-    for entry in data.get("vaults", []):
+    for entry in entries:
         vault = _vault(entry)
         for other in vaults:
             if vault.name == other.name:

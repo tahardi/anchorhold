@@ -195,6 +195,8 @@ def _vaults(*entries: tuple[str, str]) -> str:
         pytest.param('[[vaults]]\nname = "notes"\n', "'notes'", None, id="missing-path"),
         pytest.param('[[vaults]]\nname = "notes"\npath = ""\n', "'notes'", None, id="empty-path"),
         pytest.param('vaults = ["a"]\n', "'a'", None, id="vault-entry-not-table"),
+        pytest.param('[vaults]\nname = "notes"\n', "double brackets", None, id="vaults-single-brackets"),
+        pytest.param('vaults = "ab"\n', "double brackets", None, id="vaults-text"),
         pytest.param("vault = 5\n", "vault = 5", None, id="vault-not-text"),
         pytest.param("db = 5\n", "db = 5", None, id="db-not-text"),
         pytest.param(_vaults(("notes", "a")) + 'shared = "false"\n', "shared", None, id="shared-not-boolean"),

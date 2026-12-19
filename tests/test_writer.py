@@ -59,41 +59,71 @@ def target(request, shared_config):
 
 
 def test_absolute_path_rejected(target, tmp_path):
+    # given
     config, name, _ = target
+    outside = tmp_path / "outside.md"
+
+    # when
     with pytest.raises(writer.WriteError, match="absolute"):
-        writer.write_note(config, str(tmp_path / "outside.md"), "x", vault=name)
-    assert not (tmp_path / "outside.md").exists()
+        writer.write_note(config, str(outside), "x", vault=name)
+
+    # then
+    assert not outside.exists()
 
 
-def test_parent_traversal_rejected(target):
+@pytest.mark.parametrize("bad", ["../outside.md", "a/../../outside.md", ".."])
+def test_parent_traversal_rejected(target, bad: str):
+    # given
     config, name, root = target
-    for bad in ("../outside.md", "a/../../outside.md", ".."):
-        with pytest.raises(writer.WriteError):
-            writer.write_note(config, bad, "x", vault=name)
+
+    # when
+    with pytest.raises(writer.WriteError):
+        writer.write_note(config, bad, "x", vault=name)
+
+    # then
     assert not (root.parent / "outside.md").exists()
 
 
-def test_hidden_rejected(target):
-    config, name, _ = target
-    for bad in (".obsidian/snippet.md", "notes/.hidden.md"):
-        with pytest.raises(writer.WriteError, match="hidden"):
-            writer.write_note(config, bad, "x", vault=name)
+@pytest.mark.parametrize("bad", [".obsidian/snippet.md", "notes/.hidden.md"])
+def test_hidden_rejected(target, bad: str):
+    # given
+    config, name, root = target
+
+    # when
+    with pytest.raises(writer.WriteError, match="hidden"):
+        writer.write_note(config, bad, "x", vault=name)
+
+    # then
+    assert not (root / bad).exists()
 
 
 def test_excluded_dir_rejected(target):
-    config, name, _ = target
+    # given
+    config, name, root = target
     config.exclude.append("archive")
+
+    # when
     with pytest.raises(writer.WriteError, match="excluded"):
         writer.write_note(config, "archive/old.md", "x", vault=name)
 
+    # then
+    assert not (root / "archive").exists()
+
 
 def test_non_md_rejected(target):
-    config, name, _ = target
+    # given
+    config, name, root = target
+
+    # when
     with pytest.raises(writer.WriteError, match="only .md"):
         writer.write_note(config, "script.sh", "x", vault=name)
 
+    # then
+    assert not (root / "script.sh").exists()
+
 
 def test_symlink_escape_rejected(target, tmp_path):
+    # given
     config, name, root = target
     outside = tmp_path / "outside"
     outside.mkdir()
@@ -101,8 +131,12 @@ def test_symlink_escape_rejected(target, tmp_path):
         (root / "link").symlink_to(outside)
     except OSError:
         pytest.skip("creating symlinks needs Developer Mode or admin on Windows")
+
+    # when
     with pytest.raises(writer.WriteError, match="symlink"):
         writer.write_note(config, "link/note.md", "x", vault=name)
+
+    # then
     assert not (outside / "note.md").exists()
 
 

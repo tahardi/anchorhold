@@ -190,14 +190,6 @@ def test_anchorhold_recall_reset():
     assert json.loads(got[0].text) == {}
 
 
-GET_NOTE_VAULT_CASES = [
-    pytest.param(None, "several notes match, pass vault:\npersonal: ideas.md\nshared: ideas.md", id="ambiguous"),
-    pytest.param("shared", "paint the fence blue", id="named"),
-    pytest.param("work", "no vault named: work", id="unknown"),
-    pytest.param("personal", "reading note: note not found: plans.md", id="other-vault"),
-]
-
-
 @pytest.fixture
 def two_vaults(conn, shared_config, embedder, monkeypatch):
     indexer.run(conn, shared_config, embedder=embedder)
@@ -206,18 +198,29 @@ def two_vaults(conn, shared_config, embedder, monkeypatch):
     return conn
 
 
-@pytest.mark.parametrize("vault, want", GET_NOTE_VAULT_CASES)
-def test_anchorhold_get_note_vault(two_vaults, vault: str | None, want: str):
+@pytest.mark.parametrize(
+    "path, vault, want",
+    [
+        pytest.param(
+            "ideas.md",
+            None,
+            "reading note: several notes match, pass vault:\npersonal: ideas.md\nshared: ideas.md",
+            id="ambiguous",
+        ),
+        pytest.param("ideas.md", "shared", "# Ideas  (shared:ideas.md)\n# Ideas\n\npaint the fence blue\n", id="named"),
+        pytest.param("ideas.md", "work", "reading note: no vault named: work", id="unknown"),
+        pytest.param("plans.md", "personal", "reading note: note not found: plans.md", id="other-vault"),
+    ],
+)
+def test_anchorhold_get_note_vault(two_vaults, path: str, vault: str | None, want: str):
     # given
-    path = "plans.md" if vault == "personal" else "ideas.md"
+    note = path
 
     # when
-    got = mcp_server.anchorhold_get_note(path, vault=vault)
+    got = mcp_server.anchorhold_get_note(note, vault=vault)
 
     # then
-    assert want in got
-    if vault == "shared":
-        assert got.startswith("# Ideas  (shared:ideas.md)\n")
+    assert got == want
 
 
 @pytest.mark.parametrize("vault, written", [(None, "personal"), ("shared", "shared")])
@@ -303,14 +306,24 @@ def test_tools_report_rebuild_error(config, monkeypatch: pytest.MonkeyPatch):
     def refuse(path):
         raise db_mod.RebuildError("rebuilding index: sqlite-vec did not load")
 
+    connect = db_mod.connect
     monkeypatch.setattr(mcp_server, "_cfg", None)
     monkeypatch.setattr(mcp_server, "_conn", None)
     monkeypatch.setattr(config_mod, "load", lambda: config)
     monkeypatch.setattr(db_mod, "connect", refuse)
+    calls = [
+        lambda: mcp_server.anchorhold_search("ideas", mode="keyword"),
+        lambda: mcp_server.anchorhold_get_note("ideas.md"),
+        lambda: mcp_server.anchorhold_write_note("todo", "x"),
+        mcp_server.anchorhold_status,
+    ]
 
     # when
-    got = mcp_server.anchorhold_status()
+    refused = [call() for call in calls]
+    monkeypatch.setattr(db_mod, "connect", connect)
+    fixed = mcp_server.anchorhold_status()
+    mcp_server._conn.close()
 
     # then
-    assert got == "rebuilding index: sqlite-vec did not load"
-    assert mcp_server._conn is None
+    assert refused == ["rebuilding index: sqlite-vec did not load"] * 4
+    assert json.loads(fixed)["vault"] == str(config.vaults[0].path)

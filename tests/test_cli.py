@@ -617,3 +617,28 @@ def test_search_names_vault(
     assert sorted(line.split("  ")[1] for line in captured.out.splitlines() if not line.startswith(" ")) == want
     if code:
         assert captured.err == "searching: no vault named: work\n"
+
+
+def test_status_per_vault(skipped_index, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    # given
+    config, want = skipped_index
+    monkeypatch.setattr(config_mod, "load", lambda: config)
+
+    # when
+    codes = [cli.main(["status", "--json"])]
+    as_json = json.loads(capsys.readouterr().out)
+    codes.append(cli.main(["status"]))
+    as_text = capsys.readouterr().out
+    codes.append(cli.main(["status", "--skipped"]))
+    skipped = capsys.readouterr().out
+
+    # then
+    assert codes == [0, 0, 0]
+    assert as_json["vaults"] == want
+    assert [w for w in as_json["warnings"] if "available offline" in w]
+    assert "  notes 1, links 0, skipped: conflicted copy 1\n" in as_text
+    assert "warning: " in as_text and "available offline" in as_text
+    assert skipped.splitlines() == [
+        "personal:ideas (conflicted copy 2026-12-01).md  conflicted copy",
+        "shared:plans.md  online-only",
+    ]

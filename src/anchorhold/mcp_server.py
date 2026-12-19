@@ -198,7 +198,7 @@ def anchorhold_write_note(path: str, content: str, mode: str = "create", vault: 
 
 @mcp.tool()
 def anchorhold_status() -> str:
-    """Index freshness: note/chunk/embedding counts and last index time."""
+    """Index freshness, warnings, and each vault's note, link, and skipped-file counts."""
     try:
         cfg, conn = _open()
     except OPEN_ERRORS as e:
@@ -206,6 +206,7 @@ def anchorhold_status() -> str:
     info = db_mod.status(conn)
     write_vault = cfg.write_vault()
     info["vault"] = str(write_vault.path) if write_vault else None
+    info["vaults"] = db_mod.vault_status(conn, cfg)
     return json.dumps(info, indent=2)
 
 

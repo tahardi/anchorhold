@@ -10,6 +10,7 @@ Embedding failures degrade to FTS-only indexing.
 
 from __future__ import annotations
 
+import json
 import sys
 import time
 from dataclasses import dataclass, field
@@ -18,6 +19,7 @@ from sqlite3 import Connection, Row
 from . import chunker, db, vault
 from .config import Config
 from .embedder import Embedder
+from .skipped_file import SkipReason
 from .vault_config import VaultConfig
 
 
@@ -74,6 +76,7 @@ def run(
         stats.warnings.append("sqlite-vec unavailable; semantic search disabled")
 
     db.set_meta(conn, "model", embedder.model_name)
+    db.set_meta(conn, "warnings", json.dumps(stats.warnings))
     db.set_meta(conn, "last_index_at", time.strftime("%Y-%m-%dT%H:%M:%S%z"))
     conn.commit()
     return stats
@@ -82,6 +85,8 @@ def run(
 def _remove_unconfigured(conn: Connection, config: Config, stats: IndexStats) -> None:
     names = [v.name for v in config.vaults]
     placeholders = ",".join("?" * len(names))
+    with conn:
+        conn.execute(f"DELETE FROM skipped WHERE vault NOT IN ({placeholders})", names)
     rows = conn.execute(f"SELECT id FROM notes WHERE vault NOT IN ({placeholders})", names).fetchall()
     for row in rows:
         with conn:
@@ -100,13 +105,22 @@ def _index_vault(
     if not vault_config.path.is_dir():
         stats.warnings.append(_unavailable(vault_config, f"vault not found: {vault_config.path}", existing))
         return
-    on_disk = vault.scan(vault_config, exclude)
-    if not on_disk and existing:
+    scan = vault.scan(vault_config, exclude)
+    if not scan.notes and not scan.skipped and existing:
         stats.warnings.append(_unavailable(vault_config, f"vault is empty: {vault_config.path}", existing))
         return
-    seen: set[str] = set()
+    with conn:
+        db.replace_skipped(conn, vault_config.name, scan.skipped)
+        db.set_meta(conn, f"links:{vault_config.name}", str(scan.links))
+    online_only = [s.path for s in scan.skipped if s.reason is SkipReason.ONLINE_ONLY]
+    if online_only and vault_config.shared:
+        stats.warnings.append(
+            f"indexing {vault_config.name}: {len(online_only)} files are online-only, "
+            f"so search may miss them or show old text; mark {vault_config.path} as available offline"
+        )
+    seen = set(online_only)
 
-    for nf in on_disk:
+    for nf in scan.notes:
         seen.add(nf.path)
         row = existing.get(nf.path)
         if row and row["mtime"] == nf.mtime and row["size"] == nf.size:
@@ -158,6 +172,9 @@ def _index_vault(
         stats.updated += 1 if row else 0
         stats.added += 0 if row else 1
 
+    if not scan.complete:
+        stats.warnings.append(f"indexing {vault_config.name}: some folders could not be read; deleting nothing")
+        return
     for path, row in existing.items():
         if path not in seen:
             with conn:

@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import hashlib
 import math
+import os
 import shutil
 from pathlib import Path
 
 import pytest
 
 from anchorhold import db as db_mod
+from anchorhold import indexer
+from anchorhold import vault as vault_mod
 from anchorhold.config import Config
 from anchorhold.vault_config import VaultConfig
 
@@ -97,3 +100,35 @@ def shared_config(tmp_path: Path) -> Config:
         vaults=[VaultConfig("personal", personal), VaultConfig("shared", shared, shared=True)],
         db=tmp_path / "index.db",
     )
+
+
+@pytest.fixture
+def skipped_index(shared_config: Config, embedder: FakeEmbedder, monkeypatch: pytest.MonkeyPatch):
+    personal, shared = shared_config.vault("personal").path, shared_config.vault("shared").path
+    (personal / "ideas (conflicted copy 2026-12-01).md").write_text("# Ideas\n", encoding="utf-8", newline="")
+    os.utime(shared / "plans.md", (2_000_000_000.0, 2_000_000_000.0))
+    monkeypatch.setattr(vault_mod, "is_online_only", lambda st: st.st_mtime == 2_000_000_000.0)
+    conn = db_mod.connect(shared_config.db)
+    indexer.run(conn, shared_config, embedder=embedder)
+    conn.close()
+    want = [
+        {
+            "name": "personal",
+            "path": str(personal),
+            "exists": True,
+            "shared": False,
+            "notes": 1,
+            "links": 0,
+            "skipped": {"conflicted copy": 1},
+        },
+        {
+            "name": "shared",
+            "path": str(shared),
+            "exists": True,
+            "shared": True,
+            "notes": 1,
+            "links": 0,
+            "skipped": {"online-only": 1},
+        },
+    ]
+    return shared_config, want

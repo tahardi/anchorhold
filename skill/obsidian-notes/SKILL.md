@@ -43,7 +43,8 @@ available; identical results.
   snippet. Use `get` with the path (and `--heading`) to pull full text.
 - Use `--keyword` when the user gives an exact term (ticket ID, tool name,
   person); default hybrid otherwise; `--semantic` for vibes/conceptual recall.
-- A cron job re-indexes every 15 minutes; `write` reindexes on the spot. If
+- A scheduled job (cron on Linux, Task Scheduler on Windows) re-indexes every 15
+  minutes; `write` reindexes on the spot. If
   results look stale (note edited seconds ago in the app), run
   `anchorhold index` first — it's incremental and fast.
 - If `status` shows `vault_exists: False`, the vault isn't set up on this

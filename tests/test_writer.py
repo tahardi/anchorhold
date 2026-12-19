@@ -117,3 +117,34 @@ def test_written_note_is_indexed(conn, config, embedder):
     assert stats.added == 1
     paths = {r["path"] for r in conn.execute("SELECT path FROM notes")}
     assert "inbox/kv-cache.md" in paths
+
+
+def test_write_note_keeps_lf(config):
+    # given
+    writer.write_note(config, "lf.md", "a\nb\n")
+
+    # when
+    writer.write_note(config, "lf.md", "c\n", mode="append")
+
+    # then
+    assert (config.vault / "lf.md").read_bytes() == b"a\nb\nc\n"
+
+
+@pytest.mark.parametrize(
+    "mode, content, expected",
+    [
+        pytest.param("create", "a\nb\n", b"a\nb\n", id="create-lf"),
+        pytest.param("overwrite", "a\nb\n", b"a\nb\n", id="overwrite-lf"),
+        pytest.param("create", "a\r\nb\n", b"a\r\nb\n", id="create-crlf-kept"),
+    ],
+)
+def test_write_note_bytes_exact(config, mode, content, expected):
+    # given
+    if mode == "overwrite":
+        writer.write_note(config, "exact.md", "old\n")
+
+    # when
+    writer.write_note(config, "exact.md", content, mode=mode)
+
+    # then
+    assert (config.vault / "exact.md").read_bytes() == expected

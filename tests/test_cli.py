@@ -1,0 +1,359 @@
+from __future__ import annotations
+
+import io
+import sys
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+from anchorhold import cli, indexer
+from anchorhold import config as config_mod
+from anchorhold.indexer import IndexStats
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        pytest.param(b"x" * 1_000, b"x" * 1_000, id="exactly-at-limit-untouched"),
+        pytest.param(b"s" * 1_500 + b"e" * 500, b"e" * 500, id="keeps-last-half"),
+        pytest.param(
+            b"\xff\xfe" + b"s" * 1_000 + b"e" * 500,
+            b"e" * 500,
+            id="not-utf8-keeps-last-half",
+        ),
+        pytest.param(
+            b"s" * 1_500 + b"e" * 400,
+            b"s" * 100 + b"e" * 400,
+            id="tail-mixes-start-and-end",
+        ),
+    ],
+)
+def test_truncate_log(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    raw: bytes,
+    expected: bytes,
+) -> None:
+    # given
+    monkeypatch.setattr(cli, "MAX_LOG_BYTES", 1_000)
+    log = tmp_path / "cron.log"
+    log.write_bytes(raw)
+
+    # when
+    cli._truncate_log(log)
+
+    # then
+    assert log.read_bytes() == expected
+
+
+def test_truncate_log_missing_file(tmp_path: Path) -> None:
+    # given
+    log = tmp_path / "missing.log"
+
+    # when
+    cli._truncate_log(log)
+
+    # then
+    assert not log.exists()
+
+
+def test_use_utf8_output() -> None:
+    # given
+    buffer = io.BytesIO()
+    stream = io.TextIOWrapper(buffer, encoding="cp1252")
+
+    # when
+    cli._use_utf8(stream)
+    stream.write("note — title ☃")
+    stream.flush()
+
+    # then
+    assert buffer.getvalue().decode("utf-8") == "note — title ☃"
+
+
+def test_use_utf8_without_reconfigure() -> None:
+    # given
+    stream = io.StringIO()
+
+    # when
+    cli._use_utf8(stream)
+
+    # then
+    assert stream.getvalue() == ""
+
+
+def test_use_utf8_input() -> None:
+    # given
+    text = "note — title ☃"
+    stream = io.TextIOWrapper(io.BytesIO(text.encode("utf-8")), encoding="cp1252")
+
+    # when
+    cli._use_utf8(stream)
+
+    # then
+    assert stream.read() == text
+
+
+@pytest.fixture
+def index_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr(cli, "MAX_LOG_BYTES", 1_000)
+    monkeypatch.setenv("ANCHORHOLD_VAULT", str(tmp_path))
+    monkeypatch.setenv("ANCHORHOLD_DB", str(tmp_path / "index.db"))
+    monkeypatch.setattr(cli, "LOG_PATH", tmp_path / "default.log")
+    return tmp_path
+
+
+@pytest.mark.parametrize(
+    "existing, stats, extra_args, expected_log",
+    [
+        pytest.param(
+            b"old line\n",
+            IndexStats(added=1),
+            [],
+            lambda text: text.startswith("old line\n") and "indexed: +1" in text,
+            id="appends-after-existing-lines",
+        ),
+        pytest.param(
+            None,
+            IndexStats(added=2),
+            [],
+            lambda text: "indexed: +2" in text,
+            id="creates-missing-log",
+        ),
+        pytest.param(
+            b"x" * 3_000,
+            IndexStats(added=1),
+            [],
+            lambda text: len(text) < 1_000 and "indexed: +1" in text,
+            id="trims-oversized-log-first",
+        ),
+        pytest.param(
+            b"old line\n",
+            IndexStats(warnings=["model unavailable"]),
+            ["--quiet"],
+            lambda text: "warning: model unavailable" in text,
+            id="warnings-go-to-log",
+        ),
+        pytest.param(
+            b"old line\n",
+            IndexStats(),
+            ["--quiet"],
+            lambda text: text == "old line\n",
+            id="quiet-no-work-adds-nothing",
+        ),
+    ],
+)
+def test_index_log_option(
+    index_env: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    existing: bytes | None,
+    stats: IndexStats,
+    extra_args: list[str],
+    expected_log: Callable[[str], bool],
+) -> None:
+    # given
+    monkeypatch.setattr(indexer, "run", lambda *args, **kwargs: stats)
+    log = index_env / "cron.log"
+    if existing is not None:
+        log.write_bytes(existing)
+
+    # when
+    code = cli.main(["index", *extra_args, "--log", str(log)])
+
+    # then
+    captured = capsys.readouterr()
+    assert code == 0
+    assert expected_log(log.read_bytes().decode("utf-8"))
+    assert (captured.out, captured.err) == ("", "")
+
+
+def test_index_log_option_creates_folder(
+    index_env: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # given
+    monkeypatch.setattr(indexer, "run", lambda *args, **kwargs: IndexStats(added=1))
+    log = index_env / "new" / "folder" / "cron.log"
+
+    # when
+    code = cli.main(["index", "--log", str(log)])
+
+    # then
+    assert code == 0
+    assert "indexed: +1" in log.read_text(encoding="utf-8")
+
+
+def test_index_log_option_records_failure(
+    index_env: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # given
+    def fail(*args: object, **kwargs: object) -> IndexStats:
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(indexer, "run", fail)
+    log = index_env / "cron.log"
+
+    # when
+    code = cli.main(["index", "--log", str(log)])
+
+    # then
+    assert code == 1
+    assert "database is locked" in log.read_text(encoding="utf-8")
+    assert capsys.readouterr().err == ""
+
+
+def test_index_without_log_trims_default_log(
+    index_env: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # given
+    monkeypatch.setattr(indexer, "run", lambda *args, **kwargs: IndexStats(added=1))
+    default_log = index_env / "default.log"
+    default_log.write_bytes(b"x" * 3_000)
+
+    # when
+    code = cli.main(["index"])
+
+    # then
+    assert code == 0
+    assert "indexed: +1" in capsys.readouterr().out
+    assert len(default_log.read_bytes()) < 1_000
+
+
+def test_write_reads_piped_utf8(
+    index_env: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # given
+    text = "note — title ☃"
+    stdin = io.TextIOWrapper(io.BytesIO(text.encode("utf-8")), encoding="cp1252")
+    monkeypatch.setattr(sys, "stdin", stdin)
+    monkeypatch.setattr(indexer, "run", lambda *args, **kwargs: IndexStats())
+
+    # when
+    code = cli.main(["write", "piped", "--no-index"])
+
+    # then
+    assert code == 0
+    assert (index_env / "piped.md").read_bytes() == text.encode("utf-8")
+
+
+def test_write_strips_bom_from_piped_text(
+    index_env: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # given
+    piped = b"\xef\xbb\xbf---\ntitle: T\n---\nbody\n"
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(piped), encoding="cp1252"))
+
+    # when
+    code = cli.main(["write", "piped", "--no-index"])
+
+    # then
+    assert code == 0
+    assert (index_env / "piped.md").read_bytes() == b"---\ntitle: T\n---\nbody\n"
+
+
+def test_write_refuses_piped_text_that_is_not_utf8(
+    index_env: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # given
+    (index_env / "keep.md").write_bytes(b"good note\n")
+    stdin = io.TextIOWrapper(io.BytesIO(b"caf\xe9 note"), encoding="cp1252")
+    monkeypatch.setattr(sys, "stdin", stdin)
+
+    # when
+    code = cli.main(["write", "keep", "--overwrite", "--no-index"])
+
+    # then
+    assert code == 1
+    assert "UTF-8" in capsys.readouterr().err
+    assert (index_env / "keep.md").read_bytes() == b"good note\n"
+
+
+def test_main_switches_output_to_utf8(
+    index_env: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # given
+    monkeypatch.chdir(index_env)
+    out = io.BytesIO()
+    err = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(out, encoding="cp1252"))
+    monkeypatch.setattr(sys, "stderr", io.TextIOWrapper(err, encoding="cp1252"))
+
+    # when
+    created = cli.main(["write", "☃ note", "--content", "x", "--no-index"])
+    refused = cli.main(["index", "--log", "☃.md"])
+    sys.stdout.flush()
+    sys.stderr.flush()
+
+    # then
+    assert (created, refused) == (0, 2)
+    assert "☃ note" in out.getvalue().decode("utf-8")
+    assert "☃.md" in err.getvalue().decode("utf-8")
+
+
+def test_index_log_option_refuses_path_without_log_suffix(
+    index_env: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # given
+    monkeypatch.setattr(indexer, "run", lambda *args, **kwargs: IndexStats(added=1))
+    note = index_env / "note.md"
+    note.write_bytes(b"x" * 3_000)
+
+    # when
+    code = cli.main(["index", "--log", str(note)])
+
+    # then
+    assert code == 2
+    assert ".log" in capsys.readouterr().err
+    assert note.read_bytes() == b"x" * 3_000
+
+
+def test_index_log_option_expands_home(
+    index_env: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # given
+    monkeypatch.setenv("HOME", str(index_env))
+    monkeypatch.setenv("USERPROFILE", str(index_env))
+    monkeypatch.setattr(indexer, "run", lambda *args, **kwargs: IndexStats(added=1))
+    monkeypatch.chdir(index_env)
+
+    # when
+    code = cli.main(["index", "--log", "~/home.log"])
+
+    # then
+    assert code == 0
+    assert "indexed: +1" in (index_env / "home.log").read_text(encoding="utf-8")
+    assert not (index_env / "~").exists()
+
+
+def test_index_log_option_records_config_error(
+    index_env: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # given
+    bad_config = index_env / "config.toml"
+    bad_config.write_text('vault = "C:\\Users\\you\\v"\n', encoding="utf-8")
+    monkeypatch.setattr(config_mod, "CONFIG_PATH", bad_config)
+    log = index_env / "cron.log"
+
+    # when
+    code = cli.main(["index", "--quiet", "--log", str(log)])
+
+    # then
+    assert code == 1
+    assert "TOMLDecodeError" in log.read_text(encoding="utf-8")
+    assert capsys.readouterr().err == ""

@@ -45,6 +45,9 @@ anchorhold index
 anchorhold status
 ```
 
+The model is kept in `~/.local/state/anchorhold/models`, next to the index, and needs no
+network after that first download. Set `FASTEMBED_CACHE_PATH` to keep it somewhere else.
+
 ## Usage
 
 ```bash
@@ -75,6 +78,61 @@ exists; pass `--overwrite` or `--append` explicitly.
 (Write `$HOME` out as an absolute path — cron's environment is minimal.)
 The log self-truncates at 1MB. If the embedding model isn't available, indexing
 degrades gracefully to keyword-only and logs a warning.
+
+## Windows
+
+Everything above works on Windows (PowerShell) with these differences. Paths below
+assume the repo is cloned to `$HOME\code\anchorhold`.
+
+```powershell
+uv tool install --editable $HOME\code\anchorhold -c $HOME\code\anchorhold\constraints.txt
+
+New-Item -ItemType Directory -Force $HOME\.config\anchorhold | Out-Null
+Copy-Item $HOME\code\anchorhold\config.example.toml $HOME\.config\anchorhold\config.toml
+```
+
+In `config.toml`, write the vault path with forward slashes or a single-quoted string.
+Backslashes inside a double-quoted TOML string are escape characters.
+
+```toml
+vault = "C:/Users/you/obsidian/MyVault"
+```
+
+**Keep the index fresh** (replaces cron). This registers a Task Scheduler task named
+`anchorhold-index` that runs `anchorhold index --quiet --log PATH` every 15 minutes.
+`--log` takes a path ending in `.log`. It trims the file when it is over 1 MB and then
+appends the output, so the log can be trimmed while the task runs, which `>>` would
+prevent. The log is `%USERPROFILE%\.local\state\anchorhold\cron.log`. A run is skipped
+if the previous one is still going. The task runs only while you are logged in.
+
+Windows blocks `.ps1` files by default, so run the script like this, which changes no
+settings on your machine:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\windows\register-index-task.ps1
+powershell -ExecutionPolicy Bypass -File scripts\windows\register-index-task.ps1 -IntervalMinutes 30
+Unregister-ScheduledTask -TaskName anchorhold-index -Confirm:$false
+```
+
+**Non-English text.** `anchorhold` reads piped text as UTF-8, and refuses text that is
+not valid UTF-8 instead of saving it garbled. A leading byte order mark (BOM) is ignored,
+in piped text, in `config.toml`, and in notes. Windows PowerShell 5.1 sends piped text as
+ASCII, which garbles anything else. For non-English text, use PowerShell 7 or pass
+`--content` instead of piping.
+
+**MCP server:**
+
+```powershell
+claude mcp add --scope user anchorhold -- $HOME\.local\bin\anchorhold-mcp.exe
+```
+
+**Skill** (a junction, so no admin rights or Developer Mode needed):
+
+```powershell
+New-Item -ItemType Junction `
+    -Path $HOME\.claude\skills\obsidian-notes `
+    -Target $HOME\code\anchorhold\skill\obsidian-notes
+```
 
 ## Claude Code integration
 

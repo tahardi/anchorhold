@@ -2,10 +2,12 @@
 
 Each configured vault is indexed in turn. Diff strategy: skip notes whose
 mtime+size match the DB; re-hash the rest (hash-equal means only the mtime is
-refreshed); changed notes are re-chunked and re-embedded in one transaction
-each; paths absent from a vault that still has files are deleted. A missing or
+refreshed); changed notes are re-chunked and saved in one transaction each;
+paths absent from a vault that still has files are deleted. A missing or
 emptied vault keeps its notes, and a vault dropped from the config loses them.
-Embedding failures degrade to FTS-only indexing.
+Every chunk still missing a vector is embedded at the end of each run, so a run
+that failed or stopped early is repaired by the next one. Embedding failures
+degrade to FTS-only indexing.
 """
 
 from __future__ import annotations

@@ -223,9 +223,11 @@ class _CountingEmbedder:
         self.inner = inner
         self.model_name = inner.model_name
         self.calls = 0
+        self.texts: list[str] = []
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         self.calls += 1
+        self.texts.extend(texts)
         return self.inner.embed(texts)
 
 
@@ -236,6 +238,7 @@ def test_run_repairs_missing_embeddings(conn, config, embedder, error):
         indexer.run(conn, config, embedder=_RaisingEmbedder(error))
     except KeyboardInterrupt:
         pass
+    assert db_mod.unembedded_chunks(conn) != []
 
     # when
     stats = indexer.run(conn, config, embedder=embedder)
@@ -258,3 +261,17 @@ def test_run_skips_embedder_when_nothing_missing(conn, config, embedder, vault):
     # then
     assert counting.calls == 0
     assert stats.embedded == 0
+
+
+def test_run_embeds_title_heading_and_text(conn, config, embedder, vault):
+    # given
+    shutil.rmtree(vault)
+    vault.mkdir()
+    (vault / "garden.md").write_text("Intro about soil.\n\n## Tomatoes\n\nPrune the suckers.\n")
+    counting = _CountingEmbedder(embedder)
+
+    # when
+    indexer.run(conn, config, embedder=counting)
+
+    # then
+    assert sorted(counting.texts) == ["garden\nIntro about soil.", "garden > Tomatoes\nPrune the suckers."]

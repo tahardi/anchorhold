@@ -402,6 +402,7 @@ def vault_status(conn: sqlite3.Connection, config: Config) -> list[dict]:
             "path": str(v.path),
             "exists": v.path.is_dir(),
             "shared": v.shared,
+            "recall": v.recall,
             "notes": notes.get(v.name, 0),
             "links": int(get_meta(conn, f"links:{v.name}") or 0),
             "skipped": skipped.get(v.name, {}),

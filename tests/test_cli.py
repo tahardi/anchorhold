@@ -646,7 +646,9 @@ def test_status_per_vault(skipped_index, monkeypatch: pytest.MonkeyPatch, capsys
         f"mark {config.vault('shared').path} as available offline"
     ]
     assert "  notes 0, links 0, skipped: 2 conflicted copies, 1 online-only\n" in as_text
-    assert f"vault old: {config.vault('old').path} (private, missing)\n" in as_text
+    assert f"vault old: {config.vault('old').path} (private, recall off, missing)\n" in as_text
+    assert f"vault personal: {config.vault('personal').path} (private, recall on)\n" in as_text
+    assert f"vault shared: {config.vault('shared').path} (shared, recall on)\n" in as_text
     assert "warning: indexing shared: 1 file is online-only" in as_text
     assert skipped.splitlines() == [
         "personal:ideas (conflicted copy 2026-12-01).md  conflicted copy",

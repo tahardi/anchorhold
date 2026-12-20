@@ -100,32 +100,45 @@ def _config(data: dict) -> Config:
         if db.resolve().is_relative_to(v.path.resolve()):
             raise ConfigError(f"db {db} is inside vault {v.name!r}; move it outside every vault")
 
-    index = data.get("index", {})
-    search = data.get("search", {})
-    recall = data.get("recall", {})
+    index = _section(data, "index")
+    search = _section(data, "search")
+    recall = _section(data, "recall")
     min_similarity = recall.get("min_similarity", DEFAULT_MIN_SIMILARITY)
     if isinstance(min_similarity, bool) or not isinstance(min_similarity, int | float) or not 0 <= min_similarity <= 1:
-        raise ConfigError(f"[recall] min_similarity = {min_similarity} must be a number from 0 to 1")
+        raise ConfigError(f"recall.min_similarity = {min_similarity} must be a number from 0 to 1")
+    exclude = index.get("exclude", DEFAULT_EXCLUDE)
+    if not isinstance(exclude, list) or not all(isinstance(e, str) for e in exclude):
+        raise ConfigError("index.exclude must be a list of folder names")
+    default_limit = search.get("default_limit", DEFAULT_LIMIT)
+    if isinstance(default_limit, bool) or not isinstance(default_limit, int) or default_limit < 1:
+        raise ConfigError(f"search.default_limit = {default_limit!r} must be a whole number of at least 1")
     return Config(
         vaults=vaults,
         db=db,
-        exclude=list(index.get("exclude", DEFAULT_EXCLUDE)),
-        default_limit=int(search.get("default_limit", DEFAULT_LIMIT)),
-        recall_enabled=_flag(recall, "enabled", True, "[recall]"),
+        exclude=list(exclude),
+        default_limit=default_limit,
+        recall_enabled=_flag(recall, "enabled", True, "recall"),
         min_similarity=float(min_similarity),
-        recall_notice=_flag(recall, "notice", True, "[recall]"),
-        recall_agents=_flag(recall, "agents", True, "[recall]"),
+        recall_notice=_flag(recall, "notice", True, "recall"),
+        recall_agents=_flag(recall, "agents", True, "recall"),
     )
+
+
+def _section(data: dict, key: str) -> dict:
+    value = data.get(key, {})
+    if not isinstance(value, dict):
+        raise ConfigError(f"{key} must be a mapping of settings")
+    return value
 
 
 def _vaults(data: dict) -> list[VaultConfig]:
     if "vault" in data and "vaults" in data:
-        raise ConfigError("found both vault and [[vaults]]; keep only one")
+        raise ConfigError("found both vault and vaults; keep only one")
     if "vault" in data:
         return [VaultConfig(DEFAULT_VAULT_NAME, _path(_text(data["vault"], "vault")))]
     entries = data.get("vaults", [])
     if not isinstance(entries, list):
-        raise ConfigError("vaults must be a list of [[vaults]] tables (use double brackets)")
+        raise ConfigError("vaults must be a list of vault entries")
     vaults: list[VaultConfig] = []
     for entry in entries:
         vault = _vault(entry)
@@ -141,9 +154,9 @@ def _vaults(data: dict) -> list[VaultConfig]:
 
 def _vault(entry: object) -> VaultConfig:
     if not isinstance(entry, dict):
-        raise ConfigError(f"[[vaults]] entry {entry!r} is not a table")
+        raise ConfigError(f"vault entry {entry!r} is not a mapping")
     if "name" not in entry:
-        raise ConfigError("a [[vaults]] entry has no name")
+        raise ConfigError("a vault entry has no name")
     name = entry["name"]
     if not isinstance(name, str) or not VAULT_NAME.fullmatch(name):
         raise ConfigError(f"vault name {name!r} must be lowercase letters, digits, and hyphens")
@@ -170,7 +183,7 @@ def _flag(table: dict, key: str, default: bool, where: str) -> bool:
 
 def _text(value: object, key: str) -> str:
     if not isinstance(value, str) or not value:
-        raise ConfigError(f"{key} = {value!r} must be a quoted, non-empty path")
+        raise ConfigError(f"{key} = {value!r} must be a non-empty path")
     return value
 
 

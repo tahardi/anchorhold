@@ -185,18 +185,20 @@ def _vaults(*entries: tuple[str, str]) -> str:
     [
         pytest.param(
             'vault = "{tmp}/old"\n\n' + _vaults(("personal", "new")),
-            "both vault and [[vaults]]",
+            "found both vault and vaults",
             None,
             id="both-vault-and-vaults",
         ),
         pytest.param(_vaults(("notes", "a"), ("notes", "b")), "'notes'", None, id="repeated-name"),
         pytest.param(_vaults(("My Notes", "a")), "'My Notes'", None, id="bad-name"),
-        pytest.param('[[vaults]]\npath = "a"\n', "has no name", None, id="missing-name"),
+        pytest.param('[[vaults]]\npath = "a"\n', "a vault entry has no name", None, id="missing-name"),
         pytest.param('[[vaults]]\nname = "notes"\n', "'notes'", None, id="missing-path"),
         pytest.param('[[vaults]]\nname = "notes"\npath = ""\n', "'notes'", None, id="empty-path"),
-        pytest.param('vaults = ["a"]\n', "'a'", None, id="vault-entry-not-table"),
-        pytest.param('[vaults]\nname = "notes"\n', "double brackets", None, id="vaults-single-brackets"),
-        pytest.param('vaults = "ab"\n', "double brackets", None, id="vaults-text"),
+        pytest.param('vaults = ["a"]\n', "vault entry 'a' is not a mapping", None, id="vault-entry-not-table"),
+        pytest.param(
+            '[vaults]\nname = "notes"\n', "vaults must be a list of vault entries", None, id="vaults-single-brackets"
+        ),
+        pytest.param('vaults = "ab"\n', "vaults must be a list of vault entries", None, id="vaults-text"),
         pytest.param("vault = 5\n", "vault = 5", None, id="vault-not-text"),
         pytest.param("db = 5\n", "db = 5", None, id="db-not-text"),
         pytest.param(_vaults(("notes", "a")) + 'shared = "false"\n', "shared", None, id="shared-not-boolean"),
@@ -232,7 +234,7 @@ def _vaults(*entries: tuple[str, str]) -> str:
             id="invalid-toml-windows-path-after-unicode-line-separator",
         ),
         pytest.param('vault = "unclosed\n', "line 1", "single quotes", id="invalid-toml"),
-        pytest.param("[recall]\nmin_similarity = 2\n", "min_similarity = 2", None, id="similarity-above-one"),
+        pytest.param("[recall]\nmin_similarity = 2\n", "recall.min_similarity = 2", None, id="similarity-above-one"),
         pytest.param("[recall]\nmin_similarity = -0.1\n", "min_similarity = -0.1", None, id="similarity-negative"),
         pytest.param("[recall]\nmin_similarity = true\n", "min_similarity = True", None, id="similarity-boolean"),
         pytest.param('[recall]\nmin_similarity = "high"\n', "min_similarity = high", None, id="similarity-text"),
@@ -365,6 +367,10 @@ def test_load_yaml(
         pytest.param("vaults: [unclosed\n", id="invalid-yaml"),
         pytest.param("", id="empty"),
         pytest.param("- a\n- b\n", id="not-a-mapping"),
+        pytest.param("search:\n", id="bare-section"),
+        pytest.param("index:\n  exclude: .git\n", id="exclude-text"),
+        pytest.param("search:\n  default_limit: many\n", id="limit-text"),
+        pytest.param("search:\n  default_limit: 0\n", id="limit-zero"),
     ],
 )
 def test_load_yaml_rejects(tmp_path: Path, clean_env: pytest.MonkeyPatch, text: str) -> None:

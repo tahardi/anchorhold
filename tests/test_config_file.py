@@ -74,12 +74,37 @@ def _change_exclude(data: dict, tmp_path: Path) -> None:
     data["index"]["exclude"] = [".obsidian", "archive"]
 
 
+def _share_vault(data: dict, tmp_path: Path) -> None:
+    data["vaults"][0]["shared"] = True
+
+
+def _recall_off(data: dict, tmp_path: Path) -> None:
+    data["vaults"][0]["recall"] = False
+
+
+def _move_vault(data: dict, tmp_path: Path) -> None:
+    data["vaults"][0]["path"] = f"{tmp_path.as_posix()}/moved"
+
+
+def _rename_vault(data: dict, tmp_path: Path) -> None:
+    data["vaults"][0]["name"] = "home"
+
+
+def _move_db(data: dict, tmp_path: Path) -> None:
+    data["db"] = f"{tmp_path.as_posix()}/other.db"
+
+
 @pytest.mark.parametrize(
     "change, expected_reindex",
     [
         pytest.param(_add_vault, True, id="add-vault"),
         pytest.param(_change_limit, False, id="change-limit-only"),
         pytest.param(_change_exclude, True, id="change-exclude"),
+        pytest.param(_share_vault, False, id="share-vault"),
+        pytest.param(_recall_off, False, id="recall-off"),
+        pytest.param(_move_vault, True, id="move-vault"),
+        pytest.param(_rename_vault, True, id="rename-vault"),
+        pytest.param(_move_db, True, id="move-db"),
     ],
 )
 def test_save(
@@ -121,6 +146,15 @@ def _overlapping(tmp_path: Path) -> dict:
     return data
 
 
+def _with(key: str, value: object):
+    def build(tmp_path: Path) -> dict:
+        data = _settings(tmp_path)
+        data[key] = value
+        return data
+
+    return build
+
+
 def _unknown_key(tmp_path: Path) -> dict:
     data = _settings(tmp_path)
     data["vault_dir"] = "~/notes"
@@ -137,6 +171,27 @@ def _unknown_key(tmp_path: Path) -> dict:
             {"ANCHORHOLD_VAULT": "notes"},
             "saving config: ANCHORHOLD_VAULT or ANCHORHOLD_DB is set, so the config file is not in use",
             id="env-vault-set",
+        ),
+        pytest.param(
+            _settings,
+            {"ANCHORHOLD_DB": "index.db"},
+            "saving config: ANCHORHOLD_VAULT or ANCHORHOLD_DB is set, so the config file is not in use",
+            id="env-db-set",
+        ),
+        pytest.param(
+            _with("search", None), {}, "saving config: search must be a mapping of settings", id="empty-search"
+        ),
+        pytest.param(
+            _with("search", {"default_limit": "x"}),
+            {},
+            "saving config: search.default_limit = 'x' must be a whole number of at least 1",
+            id="limit-text",
+        ),
+        pytest.param(
+            _with("index", {"exclude": ".git"}),
+            {},
+            "saving config: index.exclude must be a list of folder names",
+            id="exclude-text",
         ),
     ],
 )

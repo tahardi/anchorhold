@@ -832,6 +832,14 @@ def test_config_show(
             "",
             id="replaces-broken-file",
         ),
+        pytest.param(
+            "search:\n  default_limit: 5\n",
+            '{"search": {"default_limit": 3}}',
+            0,
+            {"saved": "{tmp}/config.yaml", "reindex": False},
+            "",
+            id="no-reindex",
+        ),
     ],
 )
 def test_config_set(
@@ -863,5 +871,5 @@ def test_config_set(
     if expected_out is None:
         assert out == ""
         return
-    assert json.loads(out) == {"saved": str(Path(expected_out["saved"].replace("{tmp}", tmp))), "reindex": True}
+    assert json.loads(out) == {**expected_out, "saved": str(Path(expected_out["saved"].replace("{tmp}", tmp)))}
     assert config_mod.load(yaml_path).vaults == config_mod._config(json.loads(piped)).vaults

@@ -73,8 +73,8 @@ def _needs_reindex(previous_path: Path, new: Config) -> bool:
     return _index_inputs(old) != _index_inputs(new)
 
 
-def _index_inputs(cfg: Config) -> tuple[set[tuple[str, Path]], list[str]]:
-    return {(v.name, v.path) for v in cfg.vaults}, list(cfg.exclude)
+def _index_inputs(cfg: Config) -> tuple[set[tuple[str, Path]], list[str], Path]:
+    return {(v.name, v.path) for v in cfg.vaults}, list(cfg.exclude), cfg.db
 
 
 def _home_path(path: Path) -> str:

@@ -273,7 +273,11 @@ def _cmd_status(conn, cfg, args) -> int:
     for k, v in info.items():
         print(f"{k}: {v}")
     for v in vaults:
-        state = ("shared" if v["shared"] else "private") + ("" if v["exists"] else ", missing")
+        state = (
+            ("shared" if v["shared"] else "private")
+            + (", recall on" if v["recall"] else ", recall off")
+            + ("" if v["exists"] else ", missing")
+        )
         skipped = ", ".join(f"{n} {_plural(reason, n)}" for reason, n in v["skipped"].items()) or "none"
         print(f"vault {v['name']}: {v['path']} ({state})")
         print(f"  notes {v['notes']}, links {v['links']}, skipped: {skipped}")

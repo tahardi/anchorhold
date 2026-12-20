@@ -67,7 +67,7 @@ anchorhold index                                  # incremental re-index
 anchorhold write inbox/idea.md --content "# Idea" # create a note, reindex
 echo "- follow up" | anchorhold write TODO.md --append
 anchorhold write plans.md --vault shared --content "# Plans"  # save to a shared vault
-anchorhold status                                 # counts per vault, and any warning
+anchorhold status                                 # counts and settings per vault, and any warning
 anchorhold status --skipped                       # each skipped file and why
 ```
 

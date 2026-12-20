@@ -119,7 +119,7 @@ def link_folder():
 def skipped_index(shared_config: Config, embedder: FakeEmbedder, monkeypatch: pytest.MonkeyPatch):
     personal, shared = shared_config.vault("personal").path, shared_config.vault("shared").path
     gone = personal.parent / "gone"
-    shared_config.vaults.append(VaultConfig("old", gone))
+    shared_config.vaults.append(VaultConfig("old", gone, recall=False))
     (personal / "ideas (conflicted copy 2026-12-01).md").write_text("# Ideas\n", encoding="utf-8", newline="")
     (personal / "ideas (conflicted copy 2026-12-02).md").write_text("# Ideas\n", encoding="utf-8", newline="")
     os.utime(personal / "ideas.md", (2_000_000_000.0, 2_000_000_000.0))
@@ -134,6 +134,7 @@ def skipped_index(shared_config: Config, embedder: FakeEmbedder, monkeypatch: py
             "path": str(personal),
             "exists": True,
             "shared": False,
+            "recall": True,
             "notes": 0,
             "links": 0,
             "skipped": {"conflicted copy": 2, "online-only": 1},
@@ -143,6 +144,7 @@ def skipped_index(shared_config: Config, embedder: FakeEmbedder, monkeypatch: py
             "path": str(shared),
             "exists": True,
             "shared": True,
+            "recall": True,
             "notes": 1,
             "links": 0,
             "skipped": {"online-only": 1},
@@ -152,6 +154,7 @@ def skipped_index(shared_config: Config, embedder: FakeEmbedder, monkeypatch: py
             "path": str(gone),
             "exists": False,
             "shared": False,
+            "recall": False,
             "notes": 0,
             "links": 0,
             "skipped": {},

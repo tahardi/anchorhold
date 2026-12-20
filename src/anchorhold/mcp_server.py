@@ -207,7 +207,7 @@ def anchorhold_write_note(path: str, content: str, mode: str = "create", vault: 
 
 @mcp.tool()
 def anchorhold_status() -> str:
-    """Index freshness, warnings, and each vault's note, link, and skipped-file counts."""
+    """Index freshness, warnings, and each vault's settings and note, link, and skipped-file counts."""
     try:
         cfg, conn = _open()
     except OPEN_ERRORS as e:

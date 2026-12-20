@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -110,7 +111,7 @@ def _move_db(data: dict, tmp_path: Path) -> None:
 def test_save(
     tmp_path: Path,
     paths: tuple[Path, Path],
-    change,
+    change: Callable[[dict, Path], None],
     expected_reindex: bool,
 ) -> None:
     # given
@@ -146,7 +147,7 @@ def _overlapping(tmp_path: Path) -> dict:
     return data
 
 
-def _with(key: str, value: object):
+def _with(key: str, value: object) -> Callable[[Path], dict]:
     def build(tmp_path: Path) -> dict:
         data = _settings(tmp_path)
         data[key] = value
@@ -184,7 +185,7 @@ def _unknown_key(tmp_path: Path) -> dict:
         pytest.param(
             _with("search", {"default_limit": "x"}),
             {},
-            "saving config: search.default_limit = 'x' must be a whole number of at least 1",
+            "saving config: search.default_limit = x must be a whole number of at least 1",
             id="limit-text",
         ),
         pytest.param(
@@ -199,7 +200,7 @@ def test_save_refuses(
     tmp_path: Path,
     paths: tuple[Path, Path],
     monkeypatch: pytest.MonkeyPatch,
-    build,
+    build: Callable[[Path], dict],
     env: dict[str, str],
     expected: str,
 ) -> None:

@@ -111,7 +111,7 @@ def _config(data: dict) -> Config:
         raise ConfigError("index.exclude must be a list of folder names")
     default_limit = search.get("default_limit", DEFAULT_LIMIT)
     if isinstance(default_limit, bool) or not isinstance(default_limit, int) or default_limit < 1:
-        raise ConfigError(f"search.default_limit = {default_limit!r} must be a whole number of at least 1")
+        raise ConfigError(f"search.default_limit = {default_limit} must be a whole number of at least 1")
     return Config(
         vaults=vaults,
         db=db,

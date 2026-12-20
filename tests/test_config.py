@@ -362,18 +362,32 @@ def test_load_yaml(
 
 
 @pytest.mark.parametrize(
-    "text",
+    "text, expected",
     [
-        pytest.param("vaults: [unclosed\n", id="invalid-yaml"),
-        pytest.param("", id="empty"),
-        pytest.param("- a\n- b\n", id="not-a-mapping"),
-        pytest.param("search:\n", id="bare-section"),
-        pytest.param("index:\n  exclude: .git\n", id="exclude-text"),
-        pytest.param("search:\n  default_limit: many\n", id="limit-text"),
-        pytest.param("search:\n  default_limit: 0\n", id="limit-zero"),
+        pytest.param("vaults: [unclosed\n", "while parsing a flow sequence", id="invalid-yaml"),
+        pytest.param("", "expected a mapping of settings", id="empty"),
+        pytest.param("- a\n- b\n", "expected a mapping of settings", id="not-a-mapping"),
+        pytest.param("search:\n", "search must be a mapping of settings", id="bare-section"),
+        pytest.param("index:\n  exclude: .git\n", "index.exclude must be a list of folder names", id="exclude-text"),
+        pytest.param("index:\n  exclude: [1]\n", "index.exclude must be a list of folder names", id="exclude-number"),
+        pytest.param(
+            "search:\n  default_limit: many\n",
+            "search.default_limit = many must be a whole number of at least 1",
+            id="limit-text",
+        ),
+        pytest.param(
+            "search:\n  default_limit: 0\n",
+            "search.default_limit = 0 must be a whole number of at least 1",
+            id="limit-zero",
+        ),
+        pytest.param(
+            "search:\n  default_limit: true\n",
+            "search.default_limit = True must be a whole number of at least 1",
+            id="limit-boolean",
+        ),
     ],
 )
-def test_load_yaml_rejects(tmp_path: Path, clean_env: pytest.MonkeyPatch, text: str) -> None:
+def test_load_yaml_rejects(tmp_path: Path, clean_env: pytest.MonkeyPatch, text: str, expected: str) -> None:
     # given
     path = tmp_path / "config.yml"
     path.write_text(text, encoding="utf-8")
@@ -383,7 +397,9 @@ def test_load_yaml_rejects(tmp_path: Path, clean_env: pytest.MonkeyPatch, text: 
         config_mod.load(path)
 
     # then
-    assert str(caught.value).startswith(f"reading config: {path}:")
+    message = str(caught.value)
+    assert message.startswith(f"reading config: {path}:")
+    assert expected in message
 
 
 @pytest.mark.parametrize(

@@ -6,10 +6,13 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import yaml
+
 from .vault_config import VaultConfig
 
 DEFAULT_EXCLUDE = [".obsidian", ".trash", ".git", ".smart-env"]
-CONFIG_PATH = Path("~/.config/anchorhold/config.toml").expanduser()
+CONFIG_PATH = Path("~/.config/anchorhold/config.yaml").expanduser()
+LEGACY_CONFIG_PATH = Path("~/.config/anchorhold/config.toml").expanduser()
 DEFAULT_DB = Path("~/.local/state/anchorhold/index.db").expanduser()
 ENV_DB = DEFAULT_DB.parent / "env-index.db"
 DEFAULT_LIMIT = 8
@@ -44,7 +47,7 @@ class Config:
 
 
 def load(config_path: Path | None = None) -> Config:
-    path = config_path or CONFIG_PATH
+    path = config_path or (CONFIG_PATH if CONFIG_PATH.is_file() else LEGACY_CONFIG_PATH)
     data: dict = {}
     if path.is_file():
         data = _parse(path)
@@ -56,6 +59,18 @@ def load(config_path: Path | None = None) -> Config:
 
 def _parse(path: Path) -> dict:
     text = path.read_text(encoding="utf-8-sig")
+    if path.suffix.lower() == ".toml":
+        return _parse_toml(path, text)
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as e:
+        raise ConfigError(f"reading config: {path}: {e}") from e
+    if not isinstance(data, dict):
+        raise ConfigError(f"reading config: {path}: expected a mapping of settings")
+    return data
+
+
+def _parse_toml(path: Path, text: str) -> dict:
     try:
         return tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:

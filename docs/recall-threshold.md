@@ -4,7 +4,7 @@ Measured on 2026-12-19 with `sentence-transformers/all-MiniLM-L6-v2`, after note
 in full.
 
 Automatic reading adds a note to a prompt only when one of its pieces has a similarity at or above
-`[recall] min_similarity`. The default is **0.45**.
+`recall.min_similarity`. The default is **0.45**.
 
 ## How It Was Measured
 

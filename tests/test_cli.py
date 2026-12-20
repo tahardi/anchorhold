@@ -9,9 +9,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+import yaml
 from filelock import FileLock
 
-from anchorhold import cli, indexer
+from anchorhold import cli, config_file, indexer
 from anchorhold import config as config_mod
 from anchorhold import db as db_mod
 from anchorhold.index_lock import index_lock
@@ -765,3 +766,110 @@ def test_cmd_index(
     assert got == 0
     assert ("waiting for another index run" in captured.err) == busy
     assert captured.out.startswith("indexed: +")
+
+
+@pytest.fixture
+def config_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    monkeypatch.delenv("ANCHORHOLD_VAULT", raising=False)
+    monkeypatch.delenv("ANCHORHOLD_DB", raising=False)
+    yaml_path, toml_path = tmp_path / "config.yaml", tmp_path / "config.toml"
+    monkeypatch.setattr(config_mod, "CONFIG_PATH", yaml_path)
+    monkeypatch.setattr(config_mod, "LEGACY_CONFIG_PATH", toml_path)
+    return yaml_path, toml_path
+
+
+@pytest.mark.parametrize(
+    "toml, flags, expected_code",
+    [
+        pytest.param('[[vaults]]\nname = "personal"\npath = "{tmp}/notes"\n', [], 0, id="yaml"),
+        pytest.param('[[vaults]]\nname = "personal"\npath = "{tmp}/notes"\n', ["--json"], 0, id="json"),
+        pytest.param('[[vaults]]\nname = "My Notes"\npath = "notes"\n', [], 2, id="broken-file"),
+    ],
+)
+def test_config_show(
+    tmp_path: Path,
+    config_paths: tuple[Path, Path],
+    capsys: pytest.CaptureFixture[str],
+    toml: str,
+    flags: list[str],
+    expected_code: int,
+) -> None:
+    # given
+    _, toml_path = config_paths
+    toml_path.write_text(toml.format(tmp=tmp_path.as_posix()), encoding="utf-8")
+
+    # when
+    code = cli.main(["config", "show", *flags])
+
+    # then
+    out, err = capsys.readouterr()
+    assert code == expected_code
+    if expected_code:
+        assert err.startswith(f"reading config: {toml_path}: vault name 'My Notes'")
+        return
+    parse = json.loads if flags else yaml.safe_load
+    assert parse(out) == config_file.to_data(config_mod.load())
+
+
+@pytest.mark.parametrize(
+    "existing, stdin, expected_code, expected_out, expected_err",
+    [
+        pytest.param(
+            None,
+            '{"vaults": [{"name": "personal", "path": "{tmp}/notes"}]}',
+            0,
+            {"saved": "{tmp}/config.yaml", "reindex": True},
+            "",
+            id="valid",
+        ),
+        pytest.param(None, "[1, 2]", 2, None, "saving config: expected a JSON object on stdin\n", id="not-an-object"),
+        pytest.param(None, "{oops", 2, None, "saving config: expected a JSON object on stdin\n", id="not-json"),
+        pytest.param(
+            "vaults: [unclosed\n",
+            '{"search": {"default_limit": 3}}',
+            0,
+            {"saved": "{tmp}/config.yaml", "reindex": True},
+            "",
+            id="replaces-broken-file",
+        ),
+        pytest.param(
+            "search:\n  default_limit: 5\n",
+            '{"search": {"default_limit": 3}}',
+            0,
+            {"saved": "{tmp}/config.yaml", "reindex": False},
+            "",
+            id="no-reindex",
+        ),
+    ],
+)
+def test_config_set(
+    tmp_path: Path,
+    config_paths: tuple[Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    existing: str | None,
+    stdin: str,
+    expected_code: int,
+    expected_out: dict | None,
+    expected_err: str,
+) -> None:
+    # given
+    yaml_path, _ = config_paths
+    if existing is not None:
+        yaml_path.write_text(existing, encoding="utf-8")
+    tmp = tmp_path.as_posix()
+    piped = stdin.replace("{tmp}", tmp).encode("utf-8")
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(piped), encoding="utf-8"))
+
+    # when
+    code = cli.main(["config", "set"])
+
+    # then
+    out, err = capsys.readouterr()
+    assert code == expected_code
+    assert err == expected_err
+    if expected_out is None:
+        assert out == ""
+        return
+    assert json.loads(out) == {**expected_out, "saved": str(Path(expected_out["saved"].replace("{tmp}", tmp)))}
+    assert config_mod.load(yaml_path).vaults == config_mod._config(json.loads(piped)).vaults

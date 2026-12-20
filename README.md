@@ -34,14 +34,20 @@ Configure your vault location:
 
 ```bash
 mkdir -p ~/.config/anchorhold
-cp config.example.toml ~/.config/anchorhold/config.toml
-$EDITOR ~/.config/anchorhold/config.toml   # set each [[vaults]] path
+cp config.example.yaml ~/.config/anchorhold/config.yaml
+$EDITOR ~/.config/anchorhold/config.yaml   # set each vault path
 ```
 
-List each folder as a `[[vaults]]` entry with a unique `name` (lowercase letters, digits, and
-hyphens) and a `path`. Mark a folder you share with someone with `shared = true`; notes are saved
+List each folder under `vaults` with a unique `name` (lowercase letters, digits, and
+hyphens) and a `path`. Mark a folder you share with someone with `shared: true`; notes are saved
 to the first folder that is not shared. Delete the second entry if you have only one folder. An
-older config with a single `vault = "..."` line still works, but a file cannot have both.
+older `config.toml` still works until the first `anchorhold config set`, which writes
+`config.yaml` and renames the old file to `config.toml.bak`.
+
+`anchorhold config show` prints every setting, defaults included, as YAML (`--json` for JSON).
+`anchorhold config set` reads a JSON object of settings on stdin, checks it, saves it to
+`config.yaml` (keeping the previous file as `config.yaml.bak`), and prints whether the index
+needs a rebuild. Saving drops comments in the file.
 
 First index (downloads the ~90MB embedding model once, from Hugging Face):
 
@@ -108,16 +114,16 @@ assume the repo is cloned to `$HOME\code\anchorhold`.
 uv tool install --editable $HOME\code\anchorhold -c $HOME\code\anchorhold\constraints.txt
 
 New-Item -ItemType Directory -Force $HOME\.config\anchorhold | Out-Null
-Copy-Item $HOME\code\anchorhold\config.example.toml $HOME\.config\anchorhold\config.toml
+Copy-Item $HOME\code\anchorhold\config.example.yaml $HOME\.config\anchorhold\config.yaml
 ```
 
-In `config.toml`, write each vault path with forward slashes or a single-quoted string.
-Backslashes inside a double-quoted TOML string are escape characters.
+In `config.yaml`, write each vault path with forward slashes or a single-quoted string.
+Backslashes inside a double-quoted YAML string are escape characters.
 
-```toml
-[[vaults]]
-name = "personal"
-path = 'C:\Users\you\obsidian\MyVault'
+```yaml
+vaults:
+  - name: personal
+    path: 'C:\Users\you\obsidian\MyVault'
 ```
 
 **Keep the index fresh** (replaces cron). This registers a Task Scheduler task named
@@ -138,7 +144,7 @@ Unregister-ScheduledTask -TaskName anchorhold-index -Confirm:$false
 
 **Non-English text.** `anchorhold` reads piped text as UTF-8, and refuses text that is
 not valid UTF-8 instead of saving it garbled. A leading byte order mark (BOM) is ignored,
-in piped text, in `config.toml`, and in notes. Windows PowerShell 5.1 sends piped text as
+in piped text, in `config.yaml`, and in notes. Windows PowerShell 5.1 sends piped text as
 ASCII, which garbles anything else. For non-English text, use PowerShell 7 or pass
 `--content` instead of piping.
 
@@ -210,6 +216,6 @@ Real-model smoke test (downloads the embedding model on first run):
 uv run --frozen pytest -m slow
 ```
 
-Layout: `src/anchorhold/{config,vault,chunker,db,embedder,indexer,search,cli,mcp_server}.py`.
+Layout: `src/anchorhold/{config,config_file,vault,chunker,db,embedder,indexer,search,cli,mcp_server}.py`.
 Vectors are optional at runtime — if `sqlite-vec` can't load, everything except
 semantic search still works.

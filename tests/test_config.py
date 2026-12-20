@@ -185,18 +185,20 @@ def _vaults(*entries: tuple[str, str]) -> str:
     [
         pytest.param(
             'vault = "{tmp}/old"\n\n' + _vaults(("personal", "new")),
-            "both vault and [[vaults]]",
+            "found both vault and vaults",
             None,
             id="both-vault-and-vaults",
         ),
         pytest.param(_vaults(("notes", "a"), ("notes", "b")), "'notes'", None, id="repeated-name"),
         pytest.param(_vaults(("My Notes", "a")), "'My Notes'", None, id="bad-name"),
-        pytest.param('[[vaults]]\npath = "a"\n', "has no name", None, id="missing-name"),
+        pytest.param('[[vaults]]\npath = "a"\n', "a vault entry has no name", None, id="missing-name"),
         pytest.param('[[vaults]]\nname = "notes"\n', "'notes'", None, id="missing-path"),
         pytest.param('[[vaults]]\nname = "notes"\npath = ""\n', "'notes'", None, id="empty-path"),
-        pytest.param('vaults = ["a"]\n', "'a'", None, id="vault-entry-not-table"),
-        pytest.param('[vaults]\nname = "notes"\n', "double brackets", None, id="vaults-single-brackets"),
-        pytest.param('vaults = "ab"\n', "double brackets", None, id="vaults-text"),
+        pytest.param('vaults = ["a"]\n', "vault entry 'a' is not a mapping", None, id="vault-entry-not-table"),
+        pytest.param(
+            '[vaults]\nname = "notes"\n', "vaults must be a list of vault entries", None, id="vaults-single-brackets"
+        ),
+        pytest.param('vaults = "ab"\n', "vaults must be a list of vault entries", None, id="vaults-text"),
         pytest.param("vault = 5\n", "vault = 5", None, id="vault-not-text"),
         pytest.param("db = 5\n", "db = 5", None, id="db-not-text"),
         pytest.param(_vaults(("notes", "a")) + 'shared = "false"\n', "shared", None, id="shared-not-boolean"),
@@ -232,7 +234,7 @@ def _vaults(*entries: tuple[str, str]) -> str:
             id="invalid-toml-windows-path-after-unicode-line-separator",
         ),
         pytest.param('vault = "unclosed\n', "line 1", "single quotes", id="invalid-toml"),
-        pytest.param("[recall]\nmin_similarity = 2\n", "min_similarity = 2", None, id="similarity-above-one"),
+        pytest.param("[recall]\nmin_similarity = 2\n", "recall.min_similarity = 2", None, id="similarity-above-one"),
         pytest.param("[recall]\nmin_similarity = -0.1\n", "min_similarity = -0.1", None, id="similarity-negative"),
         pytest.param("[recall]\nmin_similarity = true\n", "min_similarity = True", None, id="similarity-boolean"),
         pytest.param('[recall]\nmin_similarity = "high"\n', "min_similarity = high", None, id="similarity-text"),
@@ -293,3 +295,139 @@ def test_Config_write_vault(tmp_path: Path, vaults: list[tuple[str, bool]], expe
 
     # then
     assert (found.name if found else None) == expected
+
+
+TWO_VAULTS_YAML = """
+db: "{tmp}/index.db"
+vaults:
+  - name: personal
+    path: "{tmp}/notes"
+  - name: shared
+    path: "{tmp}/shared-notes"
+    shared: true
+    recall: false
+"""
+
+
+@pytest.mark.parametrize(
+    "raw, expected_vaults, expected_db",
+    [
+        pytest.param(
+            TWO_VAULTS_YAML.encode(),
+            [
+                VaultConfig("personal", Path("{tmp}/notes")),
+                VaultConfig("shared", Path("{tmp}/shared-notes"), shared=True, recall=False),
+            ],
+            Path("{tmp}/index.db"),
+            id="two-vaults",
+        ),
+        pytest.param(
+            b"\xef\xbb\xbf" + TWO_VAULTS_YAML.encode(),
+            [
+                VaultConfig("personal", Path("{tmp}/notes")),
+                VaultConfig("shared", Path("{tmp}/shared-notes"), shared=True, recall=False),
+            ],
+            Path("{tmp}/index.db"),
+            id="utf8-bom",
+        ),
+        pytest.param(
+            b"vaults:\n  - name: personal\n    path: 'C:\\Users\\demo\\notes'\n",
+            [VaultConfig("personal", Path("C:\\Users\\demo\\notes"))],
+            config_mod.DEFAULT_DB,
+            id="windows-path-in-single-quotes",
+        ),
+    ],
+)
+def test_load_yaml(
+    tmp_path: Path,
+    clean_env: pytest.MonkeyPatch,
+    raw: bytes,
+    expected_vaults: list[VaultConfig],
+    expected_db: Path,
+) -> None:
+    # given
+    tmp = tmp_path.as_posix()
+    path = tmp_path / "config.yaml"
+    path.write_bytes(raw.replace(b"{tmp}", tmp.encode()))
+
+    # when
+    cfg = config_mod.load(path)
+
+    # then
+    assert cfg.vaults == [
+        VaultConfig(v.name, Path(str(v.path).format(tmp=tmp)), shared=v.shared, recall=v.recall)
+        for v in expected_vaults
+    ]
+    assert cfg.db == Path(str(expected_db).format(tmp=tmp))
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        pytest.param("vaults: [unclosed\n", "while parsing a flow sequence", id="invalid-yaml"),
+        pytest.param("", "expected a mapping of settings", id="empty"),
+        pytest.param("- a\n- b\n", "expected a mapping of settings", id="not-a-mapping"),
+        pytest.param("search:\n", "search must be a mapping of settings", id="bare-section"),
+        pytest.param("index:\n  exclude: .git\n", "index.exclude must be a list of folder names", id="exclude-text"),
+        pytest.param("index:\n  exclude: [1]\n", "index.exclude must be a list of folder names", id="exclude-number"),
+        pytest.param(
+            "search:\n  default_limit: many\n",
+            "search.default_limit = many must be a whole number of at least 1",
+            id="limit-text",
+        ),
+        pytest.param(
+            "search:\n  default_limit: 0\n",
+            "search.default_limit = 0 must be a whole number of at least 1",
+            id="limit-zero",
+        ),
+        pytest.param(
+            "search:\n  default_limit: true\n",
+            "search.default_limit = True must be a whole number of at least 1",
+            id="limit-boolean",
+        ),
+    ],
+)
+def test_load_yaml_rejects(tmp_path: Path, clean_env: pytest.MonkeyPatch, text: str, expected: str) -> None:
+    # given
+    path = tmp_path / "config.yml"
+    path.write_text(text, encoding="utf-8")
+
+    # when
+    with pytest.raises(config_mod.ConfigError) as caught:
+        config_mod.load(path)
+
+    # then
+    message = str(caught.value)
+    assert message.startswith(f"reading config: {path}:")
+    assert expected in message
+
+
+@pytest.mark.parametrize(
+    "files, expected_limit",
+    [
+        pytest.param({"config.toml": "[search]\ndefault_limit = 3\n"}, 3, id="only-toml"),
+        pytest.param(
+            {"config.toml": "[search]\ndefault_limit = 3\n", "config.yaml": "search:\n  default_limit: 5\n"},
+            5,
+            id="yaml-wins",
+        ),
+        pytest.param({}, config_mod.DEFAULT_LIMIT, id="neither"),
+    ],
+)
+def test_load_default_path(
+    tmp_path: Path,
+    clean_env: pytest.MonkeyPatch,
+    files: dict[str, str],
+    expected_limit: int,
+) -> None:
+    # given
+    clean_env.setattr(config_mod, "CONFIG_PATH", tmp_path / "config.yaml")
+    clean_env.setattr(config_mod, "LEGACY_CONFIG_PATH", tmp_path / "config.toml")
+    for name, text in files.items():
+        (tmp_path / name).write_text(text, encoding="utf-8")
+
+    # when
+    cfg = config_mod.load()
+
+    # then
+    assert cfg.default_limit == expected_limit

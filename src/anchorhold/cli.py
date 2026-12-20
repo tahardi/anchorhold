@@ -1,4 +1,4 @@
-"""CLI: index / search / get / status. Stdlib argparse to keep startup fast."""
+"""CLI: index / search / get / status / config. Stdlib argparse to keep startup fast."""
 
 from __future__ import annotations
 
@@ -74,9 +74,17 @@ def main(argv: list[str] | None = None) -> int:
     wmode.add_argument("--append", action="store_true", help="append to the note (create if missing)")
     p_write.add_argument("--no-index", action="store_true", help="skip the post-write reindex")
 
+    p_config = sub.add_parser("config", help="show or save settings")
+    config_sub = p_config.add_subparsers(dest="config_command", required=True)
+    p_show = config_sub.add_parser("show", help="print every setting, defaults included")
+    p_show.add_argument("--json", action="store_true")
+    config_sub.add_parser("set", help="save settings from a JSON object on stdin")
+
     args = parser.parse_args(argv)
 
     try:
+        if args.command == "config":
+            return _cmd_config(args)
         return _run(args)
     except (config_mod.ConfigError, db_mod.RebuildError) as e:
         print(e, file=sys.stderr)
@@ -100,6 +108,29 @@ def _run(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     return 2
+
+
+def _cmd_config(args: argparse.Namespace) -> int:
+    import yaml
+
+    from . import config_file
+
+    if args.config_command == "show":
+        data = config_file.to_data(config_mod.load())
+        if args.json:
+            print(json.dumps(data, indent=2))
+        else:
+            sys.stdout.write(yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
+        return 0
+    try:
+        data = json.loads(sys.stdin.read())
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        data = None
+    if not isinstance(data, dict):
+        raise config_mod.ConfigError("saving config: expected a JSON object on stdin")
+    reindex = config_file.save(data)
+    print(json.dumps({"saved": str(config_mod.CONFIG_PATH), "reindex": reindex}))
+    return 0
 
 
 def _cmd_index(args: argparse.Namespace) -> int:

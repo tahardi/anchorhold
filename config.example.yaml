@@ -1,0 +1,27 @@
+# Copy to ~/.config/anchorhold/config.yaml and set your vault paths.
+# Env overrides: ANCHORHOLD_VAULT (one private vault, own index), ANCHORHOLD_DB
+# db defaults to ~/.local/state/anchorhold/index.db
+# On Windows, put paths in single quotes so backslashes stay as typed:
+# path: 'C:\Users\you\Documents\notes'
+
+vaults:
+  - name: personal
+    path: ~/Documents/notes
+  - name: shared
+    path: ~/Dropbox/shared-notes
+    shared: true
+    # recall: false keeps a vault out of automatic reading but still searchable.
+
+recall:
+  enabled: true
+  min_similarity: 0.45
+  # notice: false hides the line that names each note added to a prompt.
+  notice: true
+  # agents: false stops adding notes to the tasks Claude gives helper agents.
+  agents: true
+
+index:
+  exclude: [.obsidian, .trash, .git, .smart-env]
+
+search:
+  default_limit: 8

@@ -105,6 +105,20 @@ The log self-truncates at 1MB. If the embedding model isn't available, indexing
 degrades gracefully to keyword-only and logs a warning. The next index run
 embeds whatever was missed once the model is available.
 
+## Upgrading
+
+Some releases change how notes are read. The first time a newer anchorhold opens an index built
+by an older one, it deletes the index and builds it again. Your vault is not touched.
+
+Close Claude Code before you upgrade, because its anchorhold server also watches your vault. Then run:
+
+```bash
+anchorhold index
+```
+
+The first run after a rebuild embeds every note, so it takes about as long as your first index.
+Until it finishes, `anchorhold status` shows 0 notes and searches return nothing.
+
 ## Windows
 
 Everything above works on Windows (PowerShell) with these differences. Paths below

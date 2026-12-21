@@ -137,3 +137,20 @@ def test_large_section_splits():
 def test_empty_note():
     chunks = chunker.chunk("")
     assert len(chunks) == 1
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("# A\n```\n# B\nnever closed\n", id="fence-never-closed"),
+        pytest.param("# A\n````\n```\n# B\n```\n````\n", id="longer-fence-contains-shorter"),
+    ],
+)
+def test_sections_fence_hides_heading(text: str) -> None:
+    # given
+
+    # when
+    result = chunker.sections(text)
+
+    # then
+    assert [s[0] for s in result] == ["A"]

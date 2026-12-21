@@ -92,3 +92,98 @@ def test_scan_file_gone_before_stat(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     # then
     assert [n.path for n in result.notes] == ["plan.md"]
     assert result.unreadable == ["gone.md"]
+
+
+@pytest.mark.parametrize(
+    "name, lines, title, tags",
+    [
+        pytest.param(
+            "analysis.Rmd",
+            [
+                "```{r setup}",
+                "# Load data",
+                'palette <- c("#FF0000")',
+                "```",
+                "",
+                "# Survival Analysis",
+                "",
+                "#stats",
+            ],
+            "Survival Analysis",
+            ["stats"],
+            id="rmd-code-ignored",
+        ),
+        pytest.param(
+            "plan.md",
+            ["~~~", "# Not a title", "#hidden", "~~~", "", "body"],
+            "plan",
+            [],
+            id="md-only-heading-in-fence-falls-back-to-stem",
+        ),
+        pytest.param(
+            "plan.qmd",
+            ["---", "title: Front Title", "---", "```", "# Code Title", "```", "# Heading"],
+            "Front Title",
+            [],
+            id="frontmatter-title-wins",
+        ),
+        pytest.param(
+            "plan.md",
+            ["#both", "```", "#both", "#only-code", "```"],
+            "plan",
+            ["both"],
+            id="tag-in-and-out-of-fence",
+        ),
+        pytest.param(
+            "plan.md",
+            ["    ```", "# Indented", "    ```"],
+            "Indented",
+            [],
+            id="indented-marker-is-not-a-fence",
+        ),
+    ],
+)
+def test_parse_ignores_code(
+    tmp_path: Path,
+    name: str,
+    lines: list[str],
+    title: str,
+    tags: list[str],
+) -> None:
+    # given
+    path = tmp_path / name
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="")
+    note = vault.NoteFile(
+        path=name,
+        abs_path=path,
+        mtime=0.0,
+        size=path.stat().st_size,
+        vault="personal",
+    )
+
+    # when
+    parsed = vault.parse(note)
+
+    # then
+    assert (parsed.title, parsed.tags) == (title, tags)
+    assert parsed.text == "\n".join(lines) + "\n"
+
+
+def test_scan_file_types(tmp_path: Path) -> None:
+    # given
+    names = ["a.md", "b.qmd", "c.Rmd", "d.RMD", "e.txt", "f.rmd.bak", "Rmd", "sub/g.qmd"]
+    (tmp_path / "sub").mkdir()
+    for name in names:
+        (tmp_path / name).write_text("# Note\n", encoding="utf-8", newline="")
+
+    # when
+    result = vault.scan(VaultConfig("personal", tmp_path), [])
+
+    # then
+    assert [n.path for n in result.notes] == [
+        "a.md",
+        "b.qmd",
+        "c.Rmd",
+        "d.RMD",
+        "sub/g.qmd",
+    ]

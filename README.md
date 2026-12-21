@@ -110,7 +110,8 @@ embeds whatever was missed once the model is available.
 Some releases change how notes are read. The first time a newer anchorhold opens an index built
 by an older one, it deletes the index and builds it again. Your vault is not touched.
 
-Close Claude Code before you upgrade, because its anchorhold server also watches your vault. Then run:
+Close Claude Code before you upgrade, because its anchorhold server also watches
+your vault. Then run:
 
 ```bash
 anchorhold index

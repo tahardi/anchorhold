@@ -120,6 +120,15 @@ anchorhold index
 The first run after a rebuild embeds every note, so it takes about as long as your first index.
 Until it finishes, `anchorhold status` shows 0 notes and searches return nothing.
 
+An older anchorhold that opens an index built by a newer one also rebuilds it, because the
+index holds one schema version. Do not run two versions against the same index, for example an
+installed plugin and a development checkout. Each time the other one connects, it rebuilds the
+index and embeds every note again. Upgrade every copy and restart Claude Code before you index.
+
+Rebuilding is deliberate. The index is a copy of your notes, so a rebuild costs only time, and
+going back to an older release needs no manual step. Refusing a newer index would stop the
+repeated rebuilds, but it would also block a rollback until you delete the index file by hand.
+
 ## Windows
 
 Everything above works on Windows (PowerShell) with these differences. Paths below

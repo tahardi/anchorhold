@@ -10,11 +10,13 @@ from pathlib import Path
 
 import yaml
 
+from .markdown_text import outside_fences
 from .online_only import is_online_only
 from .skipped_file import SkippedFile, SkipReason
 from .vault_config import VaultConfig
 
 _JUNCTION_TAG = 0xA0000003
+INDEXED_SUFFIXES = {".md", ".qmd", ".rmd"}
 _INLINE_TAG = re.compile(r"(?:^|\s)#([A-Za-z0-9_][\w/-]*)")
 _H1 = re.compile(r"^#\s+(.+?)\s*$", re.MULTILINE)
 
@@ -67,7 +69,7 @@ def scan(vault: VaultConfig, exclude: list[str]) -> ScanResult:
                 result.links += 1
             elif entry.is_dir(follow_symlinks=False):
                 walk(entry.path)
-            elif entry.name.lower().endswith(".md") and entry.is_file(follow_symlinks=False):
+            elif _is_indexed(entry.name) and entry.is_file(follow_symlinks=False):
                 _add(vault, entry, result)
 
     walk(str(vault.path))
@@ -90,6 +92,10 @@ def _add(vault: VaultConfig, entry: os.DirEntry, result: ScanResult) -> None:
         result.skipped.append(SkippedFile(vault.name, path, reason, st.st_size, st.st_mtime))
     else:
         result.notes.append(NoteFile(path, Path(entry.path), st.st_mtime, st.st_size, vault.name))
+
+
+def _is_indexed(name: str) -> bool:
+    return os.path.splitext(name)[1].lower() in INDEXED_SUFFIXES
 
 
 def _stat(entry: os.DirEntry) -> os.stat_result:
@@ -116,12 +122,13 @@ def parse(note: NoteFile) -> ParsedNote:
 
     fm = _frontmatter(text)
     tags = _as_str_list(fm.get("tags")) + _as_str_list(fm.get("tag"))
-    tags += _INLINE_TAG.findall(text)
+    prose = outside_fences(text)
+    tags += _INLINE_TAG.findall(prose)
     aliases = _as_str_list(fm.get("aliases")) + _as_str_list(fm.get("alias"))
 
     title = fm.get("title")
     if not isinstance(title, str) or not title.strip():
-        m = _H1.search(text)
+        m = _H1.search(prose)
         title = m.group(1) if m else Path(note.path).stem
 
     return ParsedNote(

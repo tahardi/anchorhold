@@ -110,16 +110,17 @@ def test_excluded_dir_rejected(target):
     assert not (root / "archive").exists()
 
 
-def test_non_md_rejected(target):
+@pytest.mark.parametrize("bad", ["script.sh", "notes.qmd", "notes.Rmd"])
+def test_non_md_rejected(target, bad: str) -> None:
     # given
     config, name, root = target
 
     # when
     with pytest.raises(writer.WriteError, match="only .md"):
-        writer.write_note(config, "script.sh", "x", vault=name)
+        writer.write_note(config, bad, "x", vault=name)
 
     # then
-    assert not (root / "script.sh").exists()
+    assert not (root / bad).exists()
 
 
 @pytest.mark.parametrize(

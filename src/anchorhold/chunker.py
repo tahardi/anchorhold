@@ -15,11 +15,12 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from .markdown_text import code_flags
+
 MAX_CHUNK_CHARS = 700
 OVERLAP_CHARS = 100
 
 _ATX = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
-_FENCE = re.compile(r"^(\s{0,3})(`{3,}|~{3,})")
 _SPACE = re.compile(r"\s")
 _SENTENCE_ENDS = (". ", "? ", "! ")
 
@@ -54,7 +55,7 @@ def sections(text: str) -> list[tuple[str, int, int, int, str]]:
     cur_start = start + 1
     cur_path = ""
     cur_level = 0
-    fence: str | None = None  # active fence marker, e.g. "```"
+    in_code = code_flags(lines[start:])
 
     def flush(end_line: int) -> None:
         body = "\n".join(cur_lines).strip("\n")
@@ -63,16 +64,7 @@ def sections(text: str) -> list[tuple[str, int, int, int, str]]:
 
     for i in range(start, len(lines)):
         line = lines[i]
-        m_fence = _FENCE.match(line)
-        if m_fence:
-            marker = m_fence.group(2)
-            if fence is None:
-                fence = marker
-            elif marker[0] == fence[0] and len(marker) >= len(fence):
-                fence = None
-            cur_lines.append(line)
-            continue
-        m = _ATX.match(line) if fence is None else None
+        m = None if in_code[i - start] else _ATX.match(line)
         if not m:
             cur_lines.append(line)
             continue

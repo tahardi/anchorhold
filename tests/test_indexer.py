@@ -468,3 +468,20 @@ def test_run_together(config, embedder):
 
     # then
     assert sorted(s.added for s in stats) == [0, 7]
+
+
+def test_run_indexes_quarto_and_rmarkdown(conn, config, embedder, vault) -> None:
+    # given
+    shutil.rmtree(vault)
+    vault.mkdir()
+    (vault / "report.qmd").write_text("# Report\n\nThe heron nests here.\n")
+    (vault / "model.Rmd").write_text("# Model\n\nThe plover feeds here.\n")
+    (vault / "code.Rmd").write_text("```{r}\nbootstrap(ages)\n```\n")
+
+    # when
+    indexer.run(conn, config, embedder=embedder)
+
+    # then
+    assert [r.path for r in search_mod.search(conn, "heron", mode="keyword")] == ["report.qmd"]
+    assert [r.path for r in search_mod.search(conn, "plover", mode="keyword")] == ["model.Rmd"]
+    assert [r.path for r in search_mod.search(conn, "bootstrap", mode="keyword")] == ["code.Rmd"]

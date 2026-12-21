@@ -3,6 +3,7 @@ import shutil
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,7 @@ from anchorhold import db as db_mod
 from anchorhold import indexer
 from anchorhold import search as search_mod
 from anchorhold import vault as vault_mod
+from anchorhold.config import Config
 from anchorhold.index_lock import IndexBusyError, index_lock
 from anchorhold.vault_config import VaultConfig
 
@@ -485,3 +487,24 @@ def test_run_indexes_quarto_and_rmarkdown(conn, config, embedder, vault) -> None
     assert [r.path for r in search_mod.search(conn, "heron", mode="keyword")] == ["report.qmd"]
     assert [r.path for r in search_mod.search(conn, "plover", mode="keyword")] == ["model.Rmd"]
     assert [r.path for r in search_mod.search(conn, "bootstrap", mode="keyword")] == ["code.Rmd"]
+
+
+def test_run_reparses_after_schema_bump(tmp_path: Path, embedder) -> None:
+    # given
+    root = tmp_path / "vault"
+    root.mkdir()
+    (root / "plan.md").write_text("```\n# Code Title\n#fake\n```\n\n# Real Title\n\n#real\n")
+    config = Config(vaults=[VaultConfig("personal", root)], db=tmp_path / "index.db")
+    with closing(db_mod.connect(config.db)) as conn:
+        indexer.run(conn, config, embedder=embedder)
+        with conn:
+            conn.execute("UPDATE notes SET title='Code Title', tags='[\"fake\"]'")
+            db_mod.set_meta(conn, "schema_version", "2")
+
+    # when
+    with closing(db_mod.connect(config.db)) as conn:
+        stats = indexer.run(conn, config, embedder=embedder)
+        rows = [(r["title"], r["tags"]) for r in conn.execute("SELECT title, tags FROM notes")]
+
+    # then
+    assert (rows, stats.added) == ([("Real Title", '["real"]')], 1)

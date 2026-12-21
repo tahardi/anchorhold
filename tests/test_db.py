@@ -2,11 +2,13 @@ import json
 import sqlite3
 import threading
 from contextlib import closing
+from pathlib import Path
 
 import pytest
 import sqlite_vec
 
 from anchorhold import db, indexer
+from anchorhold.skipped_file import SkippedFile, SkipReason
 
 
 def test_connect_loads_sqlite_vec(tmp_path):
@@ -85,11 +87,12 @@ INSERT INTO chunks_fts(rowid, text, heading_path, note_title, tags_text)
 """
 
 
-def _make_v1(path) -> None:
+def _make_old_index(path, version: str = "1") -> None:
     with closing(sqlite3.connect(path)) as old:
         old.enable_load_extension(True)
         sqlite_vec.load(old)
         old.executescript(V1_DDL)
+        old.execute("UPDATE meta SET value=? WHERE key='schema_version'", (version,))
         old.execute("INSERT INTO chunks_vec(rowid, embedding) VALUES(1, ?)", (db.serialize_f32([0.1] * 384),))
         old.commit()
 
@@ -110,10 +113,11 @@ def _add_note(conn, path: str, vault: str = "personal") -> None:
         )
 
 
-def test_connect_rebuilds_old_schema(tmp_path):
+@pytest.mark.parametrize("old_version", ["1", "2", "999"])
+def test_connect_rebuilds_old_schema(tmp_path, old_version: str):
     # given
     path = tmp_path / "index.db"
-    _make_v1(path)
+    _make_old_index(path, old_version)
 
     # when
     with closing(db.connect(path)) as conn:
@@ -126,15 +130,50 @@ def test_connect_rebuilds_old_schema(tmp_path):
         kept = [r["path"] for r in conn.execute("SELECT path FROM notes")]
 
     # then
-    assert (version, info["notes"], info["chunks"], info["embedded_chunks"], stale) == ("2", 0, 0, 0, [])
+    counts = (version, info["notes"], info["chunks"], info["embedded_chunks"], stale)
+    assert counts == (db.SCHEMA_VERSION, 0, 0, 0, [])
     assert "vault" in columns
     assert kept == ["new.md"]
+
+
+def test_connect_keeps_current_schema(tmp_path: Path) -> None:
+    # given
+    path = tmp_path / "index.db"
+    with closing(db.connect(path)) as conn:
+        _add_note(conn, "kept.md")
+
+    # when
+    with closing(db.connect(path)) as conn:
+        kept = [r["path"] for r in conn.execute("SELECT path FROM notes")]
+
+    # then
+    assert kept == ["kept.md"]
+
+
+def test_connect_rebuild_clears_skipped_and_meta(tmp_path: Path) -> None:
+    # given
+    path = tmp_path / "index.db"
+    skipped = SkippedFile("personal", "a.md", SkipReason.CONFLICTED, 1, 0.0)
+    with closing(db.connect(path)) as conn:
+        with conn:
+            db.replace_skipped(conn, "personal", [skipped])
+            db.set_meta(conn, "links:personal", "2")
+            db.set_meta(conn, "warnings", "[]")
+            db.set_meta(conn, "schema_version", "2")
+
+    # when
+    with closing(db.connect(path)) as conn:
+        remaining = conn.execute("SELECT COUNT(*) FROM skipped").fetchone()[0]
+        meta = (db.get_meta(conn, "links:personal"), db.get_meta(conn, "warnings"))
+
+    # then
+    assert (remaining, meta) == (0, (None, None))
 
 
 def test_connect_refuses_rebuild_without_vec(monkeypatch: pytest.MonkeyPatch, tmp_path):
     # given
     path = tmp_path / "index.db"
-    _make_v1(path)
+    _make_old_index(path)
 
     def fail(conn):
         raise sqlite3.OperationalError("loading sqlite-vec: not available")

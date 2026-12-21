@@ -22,7 +22,7 @@ from .skipped_file import SkippedFile
 if TYPE_CHECKING:
     from .config import Config
 
-SCHEMA_VERSION = "2"
+SCHEMA_VERSION = "3"
 WAL_WAIT_SECONDS = 5.0
 WATCH_WARNING = "watch_warning"
 EMBEDDING_DIM = 384

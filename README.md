@@ -1,34 +1,40 @@
-# anchorhold
+# Anchorhold
 
-An *anchorhold* is the vaulted cell an anchorite lives in — a fitting name for a
-tool whose whole job is fast access to an Obsidian vault.
-
-Index an Obsidian vault into a single SQLite database — FTS5 keyword search plus
+Index one or more Obsidian vaults into a single SQLite database — FTS5 keyword search plus
 local semantic embeddings — so coding agents (Claude Code, etc.) can find relevant
-notes in milliseconds instead of grepping thousands of markdown files.
+notes in milliseconds instead of grepping thousands of files.
 
 Inspired by [claude-mem](https://github.com/thedotmack/claude-mem)'s architecture
 (FTS5 + local MiniLM vectors, token-conscious search→get funnel), but built for
 files: heading-level chunking, incremental re-index on mtime/hash, and deletes
 that actually prune the index.
 
+- **Several vaults**: each folder in the config is a vault. Search covers them all, and notes are
+  saved to the first one you have not marked as shared.
+- **Markdown, Quarto, and R Markdown**: `.md`, `.qmd`, and `.Rmd` files are indexed.
 - **Hybrid search**: BM25 keyword + `all-MiniLM-L6-v2` vector KNN (384-dim, ONNX,
   fully local — no API calls), merged with reciprocal rank fusion.
 - **One DB file**: notes, chunks, FTS index, and vectors all live in
   `~/.local/state/anchorhold/index.db`.
 - **Incremental**: unchanged notes are skipped by mtime+size; edits re-index just
   that note; deleted/renamed files are pruned.
-- **Two interfaces, same core**: a fast CLI and an MCP server.
+- **CLI and Claude Code plugin, same core**: the `anchorhold` command, and a plugin whose
+  server gives Claude search, read, and save tools, adds relevant notes to your prompts
+  automatically, and re-indexes your vaults as they change.
 
 ## Setup
 
 Requires Python ≥3.11 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-git clone <this-repo> anchorhold   # clone anywhere; later steps run from this folder
+git clone https://github.com/tahardi/anchorhold.git anchorhold   # clone anywhere; later steps run from this folder
 cd anchorhold
-uv tool install --editable . -c constraints.txt
+uv tool install . -c constraints.txt
 ```
+
+This installs two commands, `anchorhold` and `anchorhold-mcp`, into `~/.local/bin`. If your shell
+cannot find them, run `uv tool update-shell` and open a new terminal. Install from the main clone,
+never from a git worktree: see [Development](#development).
 
 Configure your vault location:
 
@@ -40,9 +46,15 @@ $EDITOR ~/.config/anchorhold/config.yaml   # set each vault path
 
 List each folder under `vaults` with a unique `name` (lowercase letters, digits, and
 hyphens) and a `path`. Mark a folder you share with someone with `shared: true`; notes are saved
-to the first folder that is not shared. Delete the second entry if you have only one folder. An
-older `config.toml` still works until the first `anchorhold config set`, which writes
-`config.yaml` and renames the old file to `config.toml.bak`.
+to the first folder that is not shared. Add `recall: false` to keep a vault out of
+[automatic recall](#automatic-recall) while it stays searchable. Delete the second entry if you
+have only one folder. An older `config.toml` still works until the first `anchorhold config set`,
+which writes `config.yaml` and renames the old file to `config.toml.bak`.
+
+The index lives at `~/.local/state/anchorhold/index.db` unless `db` names another file, which must
+sit outside every vault. `ANCHORHOLD_DB` overrides `db`. `ANCHORHOLD_VAULT` replaces the vault list
+with one private vault and, unless `ANCHORHOLD_DB` is set, gives it its own index,
+`~/.local/state/anchorhold/env-index.db`.
 
 `anchorhold config show` prints every setting, defaults included, as YAML (`--json` for JSON).
 `anchorhold config set` reads a JSON object of settings on stdin, checks it, saves it to
@@ -59,6 +71,94 @@ anchorhold status
 The model is kept in `~/.local/state/anchorhold/models`, next to the index, and needs no
 network after that first download. Set `FASTEMBED_CACHE_PATH` to keep it somewhere else.
 
+## Claude Code plugin
+
+The plugin is the one way to set up Claude Code, on Linux and Windows alike. Run these from any
+folder:
+
+```bash
+claude plugin marketplace add tahardi/anchorhold
+claude plugin install anchorhold@anchorhold
+```
+
+Restart Claude Code. The plugin starts the `anchorhold-mcp` command installed in Setup, so install
+that first, and it adds the hooks that make [automatic recall](#automatic-recall) work. The server
+brings its own instructions, which Claude reads at session start, so no skill needs linking.
+
+If you set anchorhold up before the plugin existed, remove the old standalone server. Check with:
+
+```bash
+claude mcp list
+```
+
+If it lists a server named `anchorhold` (not `plugin:anchorhold:anchorhold`), remove it:
+
+```bash
+claude mcp remove anchorhold --scope user
+```
+
+With both in place, two servers run against one index. If they are different versions, each
+rebuilds the index when it connects (see [Upgrading](#upgrading)), and both watch your vaults.
+
+The server's tools:
+
+- `anchorhold_search`: ranked snippets from every vault, or one, in `hybrid`, `keyword`, or
+  `semantic` mode.
+- `anchorhold_get_note`: one note, or one section of it, in parts when it is long.
+- `anchorhold_write_note`: create, overwrite, or append to a note, with the same guard rails as
+  `anchorhold write`.
+- `anchorhold_status`: index freshness, warnings, and each vault's settings and counts.
+- `anchorhold_recall`, `anchorhold_recall_agent`, and `anchorhold_recall_reset`: called by the
+  plugin's hooks for automatic recall. Claude does not call them.
+
+To let Claude run the CLI without permission prompts, add it to `~/.claude/settings.json`
+under `permissions.allow`: `"Bash(anchorhold *)"`.
+
+### Without the plugin
+
+Another MCP client, or Claude Code without the plugin, can run the server directly. You get the
+tools but no automatic recall, because the hooks come with the plugin. Never do this next to the
+plugin.
+
+```bash
+claude mcp add --scope user anchorhold -- anchorhold-mcp
+```
+
+On Windows:
+
+```powershell
+claude mcp add --scope user anchorhold -- $HOME\.local\bin\anchorhold-mcp.exe
+```
+
+## Automatic recall
+
+With the plugin installed, each prompt you send is matched against your notes, and the closest
+note sections are added to it as context, headed `[vault:path > heading]`. A line such as
+`anchorhold: added notes/docker.md > Volumes` names what was added. The same happens to the task
+Claude gives a helper agent.
+
+- At most 3 sections are added per prompt, and only those whose similarity is at least
+  `recall.min_similarity`.
+- A slash command's name is dropped, only the first 1,000 characters are matched, and prompts
+  under 3 words add nothing.
+- A section is added once per session. `/clear` and `/compact` start over.
+- Vaults marked `recall: false` are never matched, but stay searchable.
+
+Settings, under `recall` in `config.yaml`:
+
+| Setting          | Default | Effect                                                   |
+|------------------|---------|----------------------------------------------------------|
+| `enabled`        | `true`  | `false` turns automatic recall off.                      |
+| `min_similarity` | `0.45`  | From 0 to 1; higher adds fewer, closer notes.            |
+| `notice`         | `true`  | `false` hides the line that names each added note.       |
+| `agents`         | `true`  | `false` stops adding notes to helper agents' tasks.      |
+
+[docs/recall-threshold.md](docs/recall-threshold.md) explains how the default was chosen.
+
+Each added section is logged, one JSON line each, to
+`~/.local/state/anchorhold/recall-YYYY-MM-DD.jsonl`, with its session, vault, path, heading,
+similarity, and agent. Logs older than 30 days are deleted when the server starts.
+
 ## Usage
 
 ```bash
@@ -66,10 +166,12 @@ anchorhold search "gke node upgrade churn"        # hybrid (default)
 anchorhold search "PROB-6165" --keyword           # exact identifiers, fastest
 anchorhold search "how do I feel about X" --semantic
 anchorhold search "docker" --tag infra -n 5 --json
+anchorhold search "docker" --chunks               # every matching section, not the best one per note
 anchorhold search "trip ideas" --vault shared     # only one vault
 anchorhold get projects/docker-setup.md --heading Volumes
 anchorhold get ideas.md --vault shared            # pick a vault when a path is in several
 anchorhold index                                  # incremental re-index
+anchorhold index --full                           # drop and rebuild the whole index
 anchorhold write inbox/idea.md --content "# Idea" # create a note, reindex
 echo "- follow up" | anchorhold write TODO.md --append
 anchorhold write plans.md --vault shared --content "# Plans"  # save to a shared vault
@@ -94,29 +196,49 @@ indexer wouldn't see it, the write is refused). Default mode fails if the note
 exists; pass `--overwrite` or `--append` explicitly. Notes are saved to the
 first vault that is not shared; saving to a shared vault requires `--vault`.
 
-## Keeping the index fresh (cron)
+Only one index run works at a time. A second `anchorhold index` prints
+`waiting for another index run` and starts when the first one finishes.
+
+## Keeping the index fresh
+
+While Claude Code is open, the plugin's server watches your vaults and re-indexes a changed note
+within a few seconds. It also checks every vault in full every 15 minutes. When several Claude
+Code windows are open, one server watches and the rest wait. `anchorhold status` reports whether a
+server is watching.
+
+When Claude Code is closed, nothing watches, so schedule `anchorhold index` as well: cron on Linux,
+below, or Task Scheduler on [Windows](#windows).
 
 ```cron
 */15 * * * * /usr/bin/flock -n $HOME/.local/state/anchorhold/index.lock $HOME/.local/bin/anchorhold index --quiet >> $HOME/.local/state/anchorhold/cron.log 2>&1
 ```
 
 (Write `$HOME` out as an absolute path — cron's environment is minimal.)
-The log self-truncates at 1MB. If the embedding model isn't available, indexing
-degrades gracefully to keyword-only and logs a warning. The next index run
-embeds whatever was missed once the model is available.
+`flock -n` skips a run while the previous one is still going. The log self-truncates at 1MB. If the
+embedding model isn't available, indexing degrades gracefully to keyword-only and logs a warning.
+The next index run embeds whatever was missed once the model is available.
 
 ## Upgrading
 
-Some releases change how notes are read. The first time a newer anchorhold opens an index built
-by an older one, it deletes the index and builds it again. Your vault is not touched.
+The plugin runs the `anchorhold-mcp` installed on your machine, not code inside the plugin, so an
+upgrade has three parts: pull the code, reinstall the tool, and update the plugin.
 
 Close Claude Code before you upgrade, because its anchorhold server also watches
-your vault. Then run:
+your vaults. Then, from your clone:
 
 ```bash
+git pull
+uv tool install . -c constraints.txt --reinstall-package anchorhold
+claude plugin marketplace update anchorhold
+claude plugin update anchorhold@anchorhold
 anchorhold index
 ```
 
+`--reinstall-package anchorhold` is needed because uv otherwise keeps the installed copy when the
+version number has not changed.
+
+Some releases change how notes are read. The first time a newer anchorhold opens an index built
+by an older one, it deletes the index and builds it again. Your vault is not touched.
 The first run after a rebuild embeds every note, so it takes about as long as your first index.
 Until it finishes, `anchorhold status` shows 0 notes and searches return nothing.
 
@@ -135,11 +257,15 @@ Everything above works on Windows (PowerShell) with these differences. Paths bel
 assume the repo is cloned to `$HOME\code\anchorhold`.
 
 ```powershell
-uv tool install --editable $HOME\code\anchorhold -c $HOME\code\anchorhold\constraints.txt
+cd $HOME\code\anchorhold
+uv tool install . -c constraints.txt
 
 New-Item -ItemType Directory -Force $HOME\.config\anchorhold | Out-Null
-Copy-Item $HOME\code\anchorhold\config.example.yaml $HOME\.config\anchorhold\config.yaml
+Copy-Item config.example.yaml $HOME\.config\anchorhold\config.yaml
 ```
+
+To upgrade, run the commands in [Upgrading](#upgrading) from `$HOME\code\anchorhold`. The plugin
+commands are the same on Windows.
 
 In `config.yaml`, write each vault path with forward slashes or a single-quoted string.
 Backslashes inside a double-quoted YAML string are escape characters.
@@ -172,25 +298,6 @@ in piped text, in `config.yaml`, and in notes. Windows PowerShell 5.1 sends pipe
 ASCII, which garbles anything else. For non-English text, use PowerShell 7 or pass
 `--content` instead of piping.
 
-**MCP server:**
-
-```powershell
-claude mcp add --scope user anchorhold -- $HOME\.local\bin\anchorhold-mcp.exe
-```
-
-## Claude Code integration
-
-**MCP server** (structured tools: `anchorhold_search`, `anchorhold_get_note`,
-`anchorhold_write_note`, `anchorhold_status`). The server brings its own instructions,
-which Claude reads at session start, so no skill needs linking:
-
-```bash
-claude mcp add --scope user anchorhold -- uv run --project "$PWD" anchorhold-mcp
-```
-
-To let Claude run the CLI without permission prompts, add it to `~/.claude/settings.json`
-under `permissions.allow`: `"Bash(anchorhold *)"`.
-
 ## Corporate PyPI firewalls
 
 `[tool.uv] constraint-dependencies` in `pyproject.toml` (mirrored in
@@ -205,6 +312,17 @@ Versions are pinned in `uv.lock`, which covers Linux, Windows, and macOS. Run
 the tests, and checks the pinned packages for known vulnerabilities. `make` with
 no target does the same. Run `make format-fix` to reformat the code and apply
 ruff's automatic lint fixes.
+
+To try your changes in Claude Code, install the tool from your clone as editable, so the installed
+commands run the code in that folder:
+
+```bash
+uv tool install --editable . -c constraints.txt
+```
+
+Never install from a git worktree. The installed commands point at that folder, so they break as
+soon as the worktree is deleted. Go back to a normal install with
+`uv tool install . -c constraints.txt --reinstall-package anchorhold` from the main clone.
 
 ### Linux
 
@@ -240,6 +358,6 @@ Real-model smoke test (downloads the embedding model on first run):
 uv run --frozen pytest -m slow
 ```
 
-Layout: `src/anchorhold/{config,config_file,vault,chunker,db,embedder,indexer,search,cli,mcp_server}.py`.
-Vectors are optional at runtime — if `sqlite-vec` can't load, everything except
-semantic search still works.
+Layout: the code is in `src/anchorhold/`, the tests in `tests/`, and the plugin in `plugin/`, listed
+by `.claude-plugin/marketplace.json`. Vectors are optional at runtime — if `sqlite-vec` can't load,
+everything except semantic search still works.

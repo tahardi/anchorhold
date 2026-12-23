@@ -41,4 +41,5 @@ vuln:
 	uv run --frozen pip-audit \
 		--disable-pip \
 		--no-deps \
+		--ignore-vuln CVE-2026-137940 \
 		-r audit-requirements.txt

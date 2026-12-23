@@ -50,8 +50,9 @@ to the first folder that is not shared. Add `recall: false` to keep a vault out 
 [automatic recall](#automatic-recall) while it stays searchable. Delete the second entry if you
 have only one folder. `index.exclude` lists folder names that are never indexed or written to
 (`.obsidian`, `.trash`, `.git`, and `.smart-env` by default), and `search.default_limit` is how many
-results a search returns when `-n` is not given (8 by default). An older `config.toml` still works until the first `anchorhold config set`,
-which writes `config.yaml` and renames the old file to `config.toml.bak`.
+results a search returns when `-n` is not given (8 by default). An older `config.toml` still works
+until the first `anchorhold config set`, which writes `config.yaml` and renames the old file to
+`config.toml.bak`.
 
 The index lives at `~/.local/state/anchorhold/index.db` unless `db` names another file, which must
 sit outside every vault. `ANCHORHOLD_DB` overrides `db`. `ANCHORHOLD_VAULT` replaces the vault list
@@ -137,7 +138,7 @@ claude mcp add --scope user anchorhold -- $HOME\.local\bin\anchorhold-mcp.exe
 With the plugin installed, each prompt you send is matched against your notes, and the closest
 note sections are added to it as context, headed `[vault:path > heading]`. The same happens to the
 task Claude gives a helper agent, matched by the task, its description, and its first sentence. A
-line names what was added, with the vault first when you have more than one:
+line names what was added, with the vault first when more than one vault takes part in recall:
 
 ```text
 anchorhold: added personal:notes/docker.md > Volumes
@@ -167,8 +168,9 @@ Settings, under `recall` in `config.yaml`:
 [docs/recall-threshold.md](docs/recall-threshold.md) explains how the default was chosen.
 
 Each added section is logged, one JSON line each, to
-`~/.local/state/anchorhold/recall-YYYY-MM-DD.jsonl`, with its time, session, vault, path, heading,
-similarity, agent, and what it matched (`prompt`, `description`, or `first_sentence`). Logs older than 30 days are deleted when the server starts.
+`~/.local/state/anchorhold/recall-YYYY-MM-DD.jsonl`, with the fields `time`, `session_id`, `vault`,
+`path`, `heading`, `similarity`, `agent`, and `search`, which says what was matched: `prompt`,
+`description`, or `first_sentence`. Logs older than 30 days are deleted when the server starts.
 
 ## Usage
 

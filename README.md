@@ -48,7 +48,9 @@ List each folder under `vaults` with a unique `name` (lowercase letters, digits,
 hyphens) and a `path`. Mark a folder you share with someone with `shared: true`; notes are saved
 to the first folder that is not shared. Add `recall: false` to keep a vault out of
 [automatic recall](#automatic-recall) while it stays searchable. Delete the second entry if you
-have only one folder. An older `config.toml` still works until the first `anchorhold config set`,
+have only one folder. `index.exclude` lists folder names that are never indexed or written to
+(`.obsidian`, `.trash`, `.git`, and `.smart-env` by default), and `search.default_limit` is how many
+results a search returns when `-n` is not given (8 by default). An older `config.toml` still works until the first `anchorhold config set`,
 which writes `config.yaml` and renames the old file to `config.toml.bak`.
 
 The index lives at `~/.local/state/anchorhold/index.db` unless `db` names another file, which must
@@ -133,15 +135,24 @@ claude mcp add --scope user anchorhold -- $HOME\.local\bin\anchorhold-mcp.exe
 ## Automatic recall
 
 With the plugin installed, each prompt you send is matched against your notes, and the closest
-note sections are added to it as context, headed `[vault:path > heading]`. A line such as
-`anchorhold: added notes/docker.md > Volumes` names what was added. The same happens to the task
-Claude gives a helper agent.
+note sections are added to it as context, headed `[vault:path > heading]`. The same happens to the
+task Claude gives a helper agent, matched by the task, its description, and its first sentence. A
+line names what was added, with the vault first when you have more than one:
+
+```text
+anchorhold: added personal:notes/docker.md > Volumes
+anchorhold: added to agent (general-purpose) personal:notes/docker.md > Volumes
+```
+
+Recall waits at most 4 seconds for the embedding model. Prompts sent while it is still loading, or
+before its first download, add nothing.
 
 - At most 3 sections are added per prompt, and only those whose similarity is at least
   `recall.min_similarity`.
 - A slash command's name is dropped, only the first 1,000 characters are matched, and prompts
   under 3 words add nothing.
-- A section is added once per session. `/clear` and `/compact` start over.
+- A section is added to your prompts once per session; `/clear` and `/compact` start over. Each
+  helper agent's task is matched on its own, so it can get a section your prompts already had.
 - Vaults marked `recall: false` are never matched, but stay searchable.
 
 Settings, under `recall` in `config.yaml`:
@@ -156,8 +167,8 @@ Settings, under `recall` in `config.yaml`:
 [docs/recall-threshold.md](docs/recall-threshold.md) explains how the default was chosen.
 
 Each added section is logged, one JSON line each, to
-`~/.local/state/anchorhold/recall-YYYY-MM-DD.jsonl`, with its session, vault, path, heading,
-similarity, and agent. Logs older than 30 days are deleted when the server starts.
+`~/.local/state/anchorhold/recall-YYYY-MM-DD.jsonl`, with its time, session, vault, path, heading,
+similarity, agent, and what it matched (`prompt`, `description`, or `first_sentence`). Logs older than 30 days are deleted when the server starts.
 
 ## Usage
 

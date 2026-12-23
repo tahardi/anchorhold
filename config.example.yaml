@@ -10,7 +10,7 @@ vaults:
   - name: shared
     path: ~/Dropbox/shared-notes
     shared: true
-    # recall: false keeps a vault out of automatic reading but still searchable.
+    # recall: false keeps a vault out of automatic recall but still searchable.
 
 recall:
   enabled: true

@@ -1,0 +1,61 @@
+36 notes, 84 sections
+
+MiniLM cutoff | original: right, false | harder: right, false | right/added
+0.25 | 15, 10 | 17, 9 | 56/112
+0.30 | 15, 7 | 16, 5 | 51/71
+0.35 | 13, 4 | 15, 4 | 44/55
+0.40 | 13, 1 | 15, 3 | 38/44
+0.45 | 13, 0 | 11, 1 | 28/29
+0.50 | 11, 0 | 5, 0 | 19/19
+
+scorer | ranked first | right note added, at most 3 false matches
+BAAI_bge-base-en-v1.5 | 32 | 28/33 (cutoff 0.58, right/added 37/42)
+BAAI_bge-reranker-v2-m3-int8 | 32 | 29/33 (cutoff -4.16, right/added 34/40)
+BAAI_bge-small-en-v1.5 | 32 | 28/33 (cutoff 0.65, right/added 39/45)
+Xenova_ms-marco-MiniLM-L-6-v2 | 30 | 29/33 (cutoff -7.30, right/added 41/45)
+ibm-granite_granite-embedding-small-english-r2 | 33 | 30/33 (cutoff 0.84, right/added 40/43)
+jinaai_jina-reranker-v1-turbo-en | 27 | 22/33 (cutoff -1.35, right/added 30/36)
+nomic-ai_nomic-embed-text-v1.5-Q | 30 | 26/33 (cutoff 0.67, right/added 30/39)
+sentence-transformers_all-MiniLM-L6-v2 | 33 | 26/33 (cutoff 0.41, right/added 35/40)
+snowflake_snowflake-arctic-embed-s | 33 | 27/33 (cutoff 0.63, right/added 39/47)
+bm25 | 29 | 21/33 (cutoff 11.51, right/added 26/29)
+
+MiniLM on the harder prompts
+0.61 | right | projects/orchard-bugs.md | why doesn't the inbox get a message when the home tab session is done?
+0.50 | right | projects/orchard-bugs.md | make install spits out a bunch of warnings, can we get rid of them
+0.41 | right | projects/orchard-release.md | the notarization step in the release job failed with error 65
+0.31 | right | projects/orchard-release.md | we shipped a broken build, how do I pull it back so people stop getting it
+0.48 | right | projects/orchard-architecture.md | should we move the tab state into sqlite?
+0.40 | right | projects/ferry-enclave-sdk.md | PCR0 is different every time CI builds the image
+0.61 | right | projects/ferry-enclave-sdk.md | outbound https calls from inside the enclave time out
+0.49 | right | projects/ferry-build.md | build-enclave just hangs on the github runner
+0.52 | right | projects/ferry-enclave-sdk.md | token expiry checks are failing inside the enclave after the host was paused
+0.46 | right | projects/ferry-redis.md | can we turn on AOF for the redis example
+0.49 | right | projects/tidepool-api.md | add paging to the readings endpoint
+0.53 | right | projects/tidepool-api.md | what happens to requests if the limiter can't reach redis
+0.23 | right | projects/tidepool-decisions.md | drop the legacy_unit column from the sensors table
+0.41 | right | projects/tidepool-decisions.md | write tests for the new readings repository class
+0.50 | right | projects/tidepool-api.md | the client should refresh its own token when it gets a 401
+0.45 | right | projects/tidepool-decisions.md | store the reading time in the lab's local timezone
+0.29 | right | projects/code-style.md | commit this with a good message
+0.63 | right | projects/code-style.md | clean up the error handling in the config loader
+0.14 | unrelated | projects/orchard-release.md | yes go ahead and do that
+0.23 | unrelated | projects/orchard-release.md | looks good, push it and open a PR
+0.17 | unrelated | projects/tidepool-decisions.md | can you explain what you just changed
+0.46 | unrelated | projects/tidepool-decisions.md | run the tests again and tell me what fails
+0.35 | unrelated | projects/code-style.md | that didn't work, same error as before
+0.26 | unrelated | projects/orchard-architecture.md | what files did you touch in this session
+0.14 | unrelated | hobbies/guitar-practice.md | rename this variable to something clearer
+0.22 | unrelated | projects/code-style.md | let's do option 2 but keep the old behaviour as default
+0.14 | unrelated | kitchen/sourdough-starter.md | make the button in the header blue on hover
+0.15 | unrelated | kitchen/sourdough-starter.md | sort the list alphabetically before rendering it
+0.25 | unrelated | projects/orchard-architecture.md | add a loading spinner to the sessions page
+0.24 | unrelated | projects/tidepool-decisions.md | why is the type checker complaining about this import
+0.30 | unrelated | stats/mixed-effects-models.md | can you make the README shorter
+0.16 | unrelated | projects/code-style.md | set up eslint and prettier for the frontend
+0.30 | unrelated | projects/orchard-bugs.md | the dropdown closes when I click inside it
+0.28 | unrelated | projects/ferry-enclave-sdk.md | write a dockerfile for a small node service
+0.41 | unrelated | dev/git-rebase-workflow.md | how do I undo my last local commit
+0.28 | unrelated | projects/code-style.md | add a --verbose flag to the command line tool
+0.19 | unrelated | stats/bayesian-ab-tests.md | generate some fake user data for the demo
+0.42 | unrelated | dev/react-state.md | upgrade react to the latest version and fix what breaks

@@ -1,0 +1,7 @@
+sentence-transformers/all-MiniLM-L6-v2 alone | ranked first 28
+  at most 3 false: 9/33 (cutoff 0.58, right/added 12/17)
+  at most 7 false: 11/33 (cutoff 0.55, right/added 14/25)
+sentence-transformers/all-MiniLM-L6-v2, then bm25 | ranked first 25
+  at most 3 false: 21/33 (cutoff 19.44, right/added 27/32)
+  at most 7 false: 23/33 (cutoff 15.72, right/added 32/53)
+done

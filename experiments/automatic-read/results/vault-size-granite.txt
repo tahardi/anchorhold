@@ -1,0 +1,16 @@
+ibm-granite/granite-embedding-small-english-r2
++0 sections | ranked first 33
+  at most 3 false, raw score:      30/33 (cutoff 0.84, right/added 40/43)
+  at most 3 false, relative score: 29/33 (cutoff 0.10, right/added 39/43)
++200 sections | ranked first 31
+  at most 3 false, raw score:      20/33 (cutoff 0.86, right/added 26/31)
+  at most 3 false, relative score: 28/33 (cutoff 0.08, right/added 36/42)
++500 sections | ranked first 31
+  at most 3 false, raw score:      15/33 (cutoff 0.88, right/added 18/23)
+  at most 3 false, relative score: 22/33 (cutoff 0.09, right/added 29/33)
++1000 sections | ranked first 30
+  at most 3 false, raw score:      14/33 (cutoff 0.88, right/added 17/22)
+  at most 3 false, relative score: 21/33 (cutoff 0.09, right/added 28/31)
++2000 sections | ranked first 29
+  at most 3 false, raw score:      14/33 (cutoff 0.88, right/added 17/22)
+  at most 3 false, relative score: 22/33 (cutoff 0.08, right/added 29/32)

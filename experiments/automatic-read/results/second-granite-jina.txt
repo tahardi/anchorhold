@@ -1,0 +1,7 @@
+ibm-granite/granite-embedding-small-english-r2 alone | ranked first 29
+  at most 3 false: 14/33 (cutoff 0.88, right/added 17/22)
+  at most 7 false: 17/33 (cutoff 0.88, right/added 20/31)
+ibm-granite/granite-embedding-small-english-r2, then jinaai/jina-reranker-v1-turbo-en | ranked first 23
+  at most 3 false: 10/33 (cutoff 0.09, right/added 13/18)
+  at most 7 false: 10/33 (cutoff -0.29, right/added 13/29)
+done | 273 ms per prompt

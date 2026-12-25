@@ -1,0 +1,131 @@
+[[cases]]
+prompt = "why doesn't the inbox get a message when the home tab session is done?"
+notes = ["projects/orchard-bugs.md", "projects/orchard-architecture.md"]
+
+[[cases]]
+prompt = "make install spits out a bunch of warnings, can we get rid of them"
+notes = ["projects/orchard-bugs.md"]
+
+[[cases]]
+prompt = "the notarization step in the release job failed with error 65"
+notes = ["projects/orchard-release.md"]
+
+[[cases]]
+prompt = "we shipped a broken build, how do I pull it back so people stop getting it"
+notes = ["projects/orchard-release.md"]
+
+[[cases]]
+prompt = "should we move the tab state into sqlite?"
+notes = ["projects/orchard-architecture.md"]
+
+[[cases]]
+prompt = "PCR0 is different every time CI builds the image"
+notes = ["projects/ferry-build.md", "projects/ferry-enclave-sdk.md"]
+
+[[cases]]
+prompt = "outbound https calls from inside the enclave time out"
+notes = ["projects/ferry-enclave-sdk.md"]
+
+[[cases]]
+prompt = "build-enclave just hangs on the github runner"
+notes = ["projects/ferry-build.md"]
+
+[[cases]]
+prompt = "token expiry checks are failing inside the enclave after the host was paused"
+notes = ["projects/ferry-enclave-sdk.md"]
+
+[[cases]]
+prompt = "can we turn on AOF for the redis example"
+notes = ["projects/ferry-redis.md"]
+
+[[cases]]
+prompt = "add paging to the readings endpoint"
+notes = ["projects/tidepool-api.md"]
+
+[[cases]]
+prompt = "what happens to requests if the limiter can't reach redis"
+notes = ["projects/tidepool-api.md"]
+
+[[cases]]
+prompt = "drop the legacy_unit column from the sensors table"
+notes = ["projects/tidepool-decisions.md"]
+
+[[cases]]
+prompt = "write tests for the new readings repository class"
+notes = ["projects/tidepool-decisions.md", "projects/code-style.md"]
+
+[[cases]]
+prompt = "the client should refresh its own token when it gets a 401"
+notes = ["projects/tidepool-api.md"]
+
+[[cases]]
+prompt = "store the reading time in the lab's local timezone"
+notes = ["projects/tidepool-decisions.md"]
+
+[[cases]]
+prompt = "commit this with a good message"
+notes = ["projects/code-style.md"]
+
+[[cases]]
+prompt = "clean up the error handling in the config loader"
+notes = ["projects/code-style.md"]
+
+[[cases]]
+prompt = "yes go ahead and do that"
+
+[[cases]]
+prompt = "looks good, push it and open a PR"
+
+[[cases]]
+prompt = "can you explain what you just changed"
+
+[[cases]]
+prompt = "run the tests again and tell me what fails"
+
+[[cases]]
+prompt = "that didn't work, same error as before"
+
+[[cases]]
+prompt = "what files did you touch in this session"
+
+[[cases]]
+prompt = "rename this variable to something clearer"
+
+[[cases]]
+prompt = "let's do option 2 but keep the old behaviour as default"
+
+[[cases]]
+prompt = "make the button in the header blue on hover"
+
+[[cases]]
+prompt = "sort the list alphabetically before rendering it"
+
+[[cases]]
+prompt = "add a loading spinner to the sessions page"
+
+[[cases]]
+prompt = "why is the type checker complaining about this import"
+
+[[cases]]
+prompt = "can you make the README shorter"
+
+[[cases]]
+prompt = "set up eslint and prettier for the frontend"
+
+[[cases]]
+prompt = "the dropdown closes when I click inside it"
+
+[[cases]]
+prompt = "write a dockerfile for a small node service"
+
+[[cases]]
+prompt = "how do I undo my last local commit"
+
+[[cases]]
+prompt = "add a --verbose flag to the command line tool"
+
+[[cases]]
+prompt = "generate some fake user data for the demo"
+
+[[cases]]
+prompt = "upgrade react to the latest version and fix what breaks"

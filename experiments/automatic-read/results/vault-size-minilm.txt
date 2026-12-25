@@ -1,0 +1,42 @@
+sentence-transformers/all-MiniLM-L6-v2
++0 sections | ranked first 33
+  at 0.45: right 24, false 1, right/added 28/29
+  at most 3 false, raw score:      26/33 (cutoff 0.41, right/added 35/40)
+  at most 3 false, relative score: 24/33 (cutoff 0.37, right/added 30/33)
++200 sections | ranked first 30
+  at 0.45: right 24, false 8, right/added 28/40
+  at most 3 false, raw score:      13/33 (cutoff 0.54, right/added 16/20)
+  at most 3 false, relative score: 22/33 (cutoff 0.33, right/added 28/32)
++500 sections | ranked first 30
+  at 0.45: right 24, false 9, right/added 28/48
+  at most 3 false, raw score:      11/33 (cutoff 0.55, right/added 14/20)
+  at most 3 false, relative score: 17/33 (cutoff 0.35, right/added 20/23)
++1000 sections | ranked first 28
+  at 0.45: right 24, false 12, right/added 28/56
+  at most 3 false, raw score:      11/33 (cutoff 0.55, right/added 14/21)
+  at most 3 false, relative score: 15/33 (cutoff 0.34, right/added 18/21)
++2000 sections | ranked first 28
+  at 0.45: right 24, false 19, right/added 28/74
+  at most 3 false, raw score:      9/33 (cutoff 0.58, right/added 12/17)
+  at most 3 false, relative score: 15/33 (cutoff 0.31, right/added 18/21)
+
+False matches at 0.45 with every filler section
+0.60 | reason/multi-argument-functions-as-syntactic-sugar.md | Refactor the curry helper in utils/functional.ts so it handles variadic functions
+0.51 | sqlite/add-check-constraint-to-existing-column.md | Write a migration that adds a chain_id column to the transactions table
+0.46 | react/mock-a-function-that-a-component-imports.md | Our proxy object in the mock library isn't forwarding attribute access, can you look?
+0.49 | unix/print-the-current-date-in-human-readable-format.md | Write a unit test for the date parsing function in this file
+0.73 | git/summarize-amount-of-change-for-specific-commit.md | Summarize the changes in the last three commits
+0.58 | javascript/sleep-for-a-bit-in-async-code.md | Convert this callback-based function to async/await
+0.54 | css/apply-styles-based-on-dark-mode-preferences.md | Add dark mode support to the settings screen
+0.47 | python/dry-run-various-uv-version-bumps.md | Bump the version number and update the changelog
+0.46 | projects/tidepool-decisions.md | run the tests again and tell me what fails
+0.45 | claude-code/pick-up-session-locally-that-started-in-cloud.md | what files did you touch in this session
+0.49 | javascript/sorting-arrays-of-objects-with-lodash.md | sort the list alphabetically before rendering it
+0.49 | python/enable-pyright-type-checking-in-cursor.md | why is the type checker complaining about this import
+0.47 | mac/display-a-message-with-alfred.md | can you make the README shorter
+0.55 | webpack/run-eslint-as-a-preloader.md | set up eslint and prettier for the frontend
+0.52 | css/prevent-invisible-elements-from-being-clicked.md | the dropdown closes when I click inside it
+0.55 | docker/run-a-basic-postgresql-server-in-docker.md | write a dockerfile for a small node service
+0.63 | git/resetting-a-reset.md | how do I undo my last local commit
+0.55 | go/parse-flags-from-cli-arguments.md | add a --verbose flag to the command line tool
+0.54 | react/access-the-latest-lifecycle-methods-in-an-old-app.md | upgrade react to the latest version and fix what breaks

@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import json
 import threading
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -481,11 +482,32 @@ def test_anchorhold_recall_logs_every_call(recall_server, embedder, monkeypatch,
     assert prompt not in json.dumps(line)
 
 
-@pytest.mark.parametrize("hook, want", [(True, "session-7"), (False, "")])
-def test_anchorhold_search_logs_session(recall_server, hook: bool, want: str):
+def _hook_recall(session_id: str) -> None:
+    _recall("ok", session_id=session_id)
+
+
+def _hook_agent(session_id: str) -> None:
+    _recall_agent({"prompt": "ok"}, session_id=session_id)
+
+
+def _hook_reset(session_id: str) -> None:
+    _reset(session_id)
+
+
+HOOKS = [
+    pytest.param([_hook_recall], "session-7", id="after-recall-hook"),
+    pytest.param([_hook_agent], "session-7", id="after-agent-hook"),
+    pytest.param([_hook_reset], "session-7", id="after-reset-hook"),
+    pytest.param([_hook_recall, _hook_reset], "session-8", id="last-hook-wins"),
+    pytest.param([], "", id="before-any-hook"),
+]
+
+
+@pytest.mark.parametrize("hooks, want", HOOKS)
+def test_anchorhold_search_logs_session(recall_server, hooks: list, want: str):
     # given
-    if hook:
-        _recall("ok", session_id="session-7")
+    for i, hook in enumerate(hooks):
+        hook(f"session-{7 + i}")
 
     # when
     got = json.loads(mcp_server.anchorhold_search("tomato plants", mode="keyword"))
@@ -498,20 +520,34 @@ def test_anchorhold_search_logs_session(recall_server, hook: bool, want: str):
     assert {"vault": "personal", "path": "tomatoes.md", "heading": "Tomatoes"} in line["results"]
 
 
-@pytest.mark.parametrize("hook, want", [(True, "session-7"), (False, "")])
-def test_anchorhold_get_note_logs_session(recall_server, hook: bool, want: str):
+def test_anchorhold_search_logs_no_results(recall_server):
     # given
-    if hook:
-        _reset("session-7")
+    query = "zebra xylophone"
+
+    # when
+    got = mcp_server.anchorhold_search(query, mode="keyword")
+
+    # then
+    line = _log_lines()[-1]
+    assert got == "no results"
+    assert (line["kind"], line["query"], line["results"]) == ("search", query, [])
+
+
+@pytest.mark.parametrize("hooks, want", HOOKS)
+def test_anchorhold_get_note_logs_session(recall_server, hooks: list, want: str):
+    # given
+    for i, hook in enumerate(hooks):
+        hook(f"session-{7 + i}")
 
     # when
     got = mcp_server.anchorhold_get_note("tomatoes.md", heading="Tomatoes")
 
     # then
+    line = _log_lines()[-1]
     assert got.startswith("# Tomatoes  (personal:tomatoes.md)")
-    assert _log_lines()[-1] == {
+    assert datetime.fromisoformat(line.pop("time")).tzinfo is not None
+    assert line == {
         "kind": "get_note",
-        "time": _log_lines()[-1]["time"],
         "session_id": want,
         "vault": "personal",
         "path": "tomatoes.md",
@@ -528,25 +564,29 @@ def test_anchorhold_get_note_logs_session(recall_server, hook: bool, want: str):
     ],
 )
 def test_failed_tools_not_logged(recall_server, call):
-    # given
-    tool = call
-
     # when
-    tool()
+    call()
 
     # then
     assert _log_lines() == []
 
 
-def test_log_failure_keeps_reply(recall_server, recall_logs: Path, capsys):
+@pytest.mark.parametrize(
+    "call, want",
+    [
+        pytest.param(lambda: mcp_server.anchorhold_get_note("tomatoes.md"), "# Tomatoes  (personal:", id="get-note"),
+        pytest.param(lambda: mcp_server.anchorhold_search("tomato plants", mode="keyword"), "[", id="search"),
+    ],
+)
+def test_log_failure_keeps_reply(recall_server, recall_logs: Path, capsys, call, want: str):
     # given
     recall_logs.write_text("", encoding="utf-8", newline="")
 
     # when
-    got = mcp_server.anchorhold_get_note("tomatoes.md")
+    got = call()
 
     # then
-    assert got.startswith("# Tomatoes  (personal:tomatoes.md)")
+    assert got.startswith(want)
     assert capsys.readouterr().err.startswith("writing recall log:")
 
 

@@ -423,17 +423,20 @@ def test_recall_candidates(make_index, embedder, path: str, want: str):
 
 
 @pytest.mark.parametrize(
-    "prompt, enabled, want",
+    "prompt, enabled, no_recall, want",
     [
-        pytest.param(PROMPT, True, "added", id="added"),
-        pytest.param("feed the hungry cat tonight about taxes", True, "nothing", id="nothing"),
-        pytest.param("tomatoes please", True, "short", id="short"),
-        pytest.param(PROMPT, False, "disabled", id="disabled"),
+        pytest.param(PROMPT, True, (), "added", id="added"),
+        pytest.param("feed the hungry cat tonight about taxes", True, (), "nothing", id="nothing"),
+        pytest.param("tomatoes please", True, (), "short", id="short"),
+        pytest.param(PROMPT, False, (), "disabled", id="disabled"),
+        pytest.param(PROMPT, True, ("personal",), "disabled", id="no-recall-vault"),
     ],
 )
-def test_recall_attempt_outcome(make_index, embedder, prompt: str, enabled: bool, want: str):
+def test_recall_attempt_outcome(
+    make_index, embedder, prompt: str, enabled: bool, no_recall: tuple[str, ...], want: str
+):
     # given
-    config, conn = make_index({"personal": {"tomatoes.md": TOMATO}}, min_similarity=0.3)
+    config, conn = make_index({"personal": {"tomatoes.md": TOMATO}}, no_recall=no_recall, min_similarity=0.3)
     config.recall_enabled = enabled
 
     # when
@@ -443,3 +446,30 @@ def test_recall_attempt_outcome(make_index, embedder, prompt: str, enabled: bool
     assert attempt.outcome == want
     assert (attempt.found is not None) == (want == "added")
     assert attempt.query_words == (len(prompt.split()) if want != "short" else 0)
+
+
+def test_recall_cut_fits(make_index, embedder):
+    # given
+    config, conn = make_index({"personal": {"tomatoes.md": TOMATO}})
+
+    # when
+    found = Recall(config, embedder).find(conn, PROMPT, "session-1").found
+
+    # then
+    assert found.cut == [False]
+    assert "…" not in found.context
+
+
+def test_recall_candidates_agent(make_index, embedder):
+    # given
+    config, conn = make_index({"personal": {"tomatoes.md": TOMATO, "cats.md": CATS}}, min_similarity=0.25)
+    recall = Recall(config, embedder)
+    recall.find(conn, PROMPT, "s1")
+
+    # when
+    attempt = recall.find(conn, PROMPT, "s1", agent="Explore", extra=(("description", "prune tomato plants"),))
+
+    # then
+    tomatoes = [c for c in attempt.candidates if c.path == "tomatoes.md"]
+    assert [(c.outcome, c.search) for c in tomatoes] == [("added", "description")]
+    assert len({(c.vault, c.path, c.heading) for c in attempt.candidates}) == len(attempt.candidates)

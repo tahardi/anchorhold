@@ -59,7 +59,7 @@ def test_recall_limits(make_index, embedder):
     config, conn = make_index({"personal": notes}, min_similarity=0.0)
 
     # when
-    found = Recall(config, embedder).find(conn, PROMPT, "session-1")
+    found = Recall(config, embedder).find(conn, PROMPT, "session-1").found
 
     # then
     similarities = [hit.similarity for hit in found.hits]
@@ -68,6 +68,7 @@ def test_recall_limits(make_index, embedder):
     assert similarities == sorted(similarities, reverse=True)
     assert all(f"personal:{hit.path} > {hit.heading}" in found.context for hit in found.hits)
     assert found.context.count("…") == 3
+    assert found.cut == [True, True, True]
 
 
 @pytest.mark.parametrize(
@@ -82,7 +83,7 @@ def test_recall_threshold(make_index, embedder, min_similarity: float, want_path
     config, conn = make_index({"personal": {"tomatoes.md": TOMATO, "cats.md": CATS}}, min_similarity=min_similarity)
 
     # when
-    found = Recall(config, embedder).find(conn, PROMPT, "session-1")
+    found = Recall(config, embedder).find(conn, PROMPT, "session-1").found
 
     # then
     if want_paths is None:
@@ -99,7 +100,7 @@ def test_recall_vaults(make_index, embedder):
     config, conn = make_index(notes, no_recall=("work",))
 
     # when
-    found = Recall(config, embedder).find(conn, PROMPT, "session-1")
+    found = Recall(config, embedder).find(conn, PROMPT, "session-1").found
 
     # then
     assert [(hit.vault, hit.path) for hit in found.hits] == [("personal", "garden.md")]
@@ -111,11 +112,11 @@ def test_recall_once_per_session(make_index, embedder):
     recall = Recall(config, embedder)
 
     # when
-    first = recall.find(conn, PROMPT, "session-1")
-    repeated = recall.find(conn, PROMPT, "session-1")
-    other = recall.find(conn, PROMPT, "session-2")
+    first = recall.find(conn, PROMPT, "session-1").found
+    repeated = recall.find(conn, PROMPT, "session-1").found
+    other = recall.find(conn, PROMPT, "session-2").found
     recall.reset("session-1")
-    after_reset = recall.find(conn, PROMPT, "session-1")
+    after_reset = recall.find(conn, PROMPT, "session-1").found
 
     # then
     assert first is not None
@@ -135,8 +136,8 @@ def test_recall_once_per_section(make_index, embedder):
     )
 
     # when
-    tomatoes = recall.find(conn, PROMPT, "session-1")
-    bike = recall.find(conn, "how often should I oil the bike chain", "session-1")
+    tomatoes = recall.find(conn, PROMPT, "session-1").found
+    bike = recall.find(conn, "how often should I oil the bike chain", "session-1").found
 
     # then
     assert chunks.fetchone()[0] > 1
@@ -150,7 +151,7 @@ def test_recall_format(make_index, embedder, vm_marker: str):
     config, conn = make_index({"personal": {"vm-release.md": vm}})
 
     # when
-    found = Recall(config, embedder).find(conn, PROMPT, "session-1")
+    found = Recall(config, embedder).find(conn, PROMPT, "session-1").found
 
     # then
     intro = found.context.split("\n", 1)[0]
@@ -189,7 +190,7 @@ def test_recall_notice(make_index, embedder, notes: dict, no_recall: tuple[str, 
     config, conn = make_index(notes, no_recall=no_recall)
 
     # when
-    found = Recall(config, embedder).find(conn, PROMPT, "session-1")
+    found = Recall(config, embedder).find(conn, PROMPT, "session-1").found
 
     # then
     assert found.notice == want
@@ -207,7 +208,7 @@ def test_recall_agent(make_index, embedder, agent_type: str, want: str):
     config, conn = make_index({"personal": {"tomatoes.md": TOMATO}})
 
     # when
-    found = Recall(config, embedder).find(conn, PROMPT, "s1", agent=agent_type)
+    found = Recall(config, embedder).find(conn, PROMPT, "s1", agent=agent_type).found
 
     # then
     assert [hit.path for hit in found.hits] == ["tomatoes.md"]
@@ -221,10 +222,10 @@ def test_recall_agent_fresh(make_index, embedder):
     agent_first = Recall(config, embedder)
 
     # when
-    typed = typed_first.find(conn, PROMPT, "s1")
-    agent_after_typed = typed_first.find(conn, PROMPT, "s1", agent="Explore")
-    agent = agent_first.find(conn, PROMPT, "s1", agent="Explore")
-    typed_after_agent = agent_first.find(conn, PROMPT, "s1")
+    typed = typed_first.find(conn, PROMPT, "s1").found
+    agent_after_typed = typed_first.find(conn, PROMPT, "s1", agent="Explore").found
+    agent = agent_first.find(conn, PROMPT, "s1", agent="Explore").found
+    typed_after_agent = agent_first.find(conn, PROMPT, "s1").found
 
     # then
     assert [hit.path for hit in typed.hits] == ["tomatoes.md"]
@@ -293,7 +294,7 @@ def test_recall_extra(
     config, conn = make_index({"personal": {"tomatoes.md": TOMATO, "cats.md": CATS}}, min_similarity=0.25)
 
     # when
-    found = Recall(config, embedder).find(conn, prompt, "s1", agent=agent, extra=extra)
+    found = Recall(config, embedder).find(conn, prompt, "s1", agent=agent, extra=extra).found
 
     # then
     if want_paths is None:
@@ -307,11 +308,11 @@ def test_recall_extra_merge(make_index, embedder):
     # given
     config, conn = make_index({"personal": {"tomatoes.md": TOMATO, "cats.md": CATS}}, min_similarity=0.25)
     recall = Recall(config, embedder)
-    alone = [recall.find(conn, text, "s1", agent="Explore") for text in (PROMPT, "prune tomato plants")]
+    alone = [recall.find(conn, text, "s1", agent="Explore").found for text in (PROMPT, "prune tomato plants")]
     assert alone[0].hits[0].similarity < alone[1].hits[0].similarity
 
     # when
-    found = recall.find(conn, PROMPT, "s1", agent="Explore", extra=(("description", "prune tomato plants"),))
+    found = recall.find(conn, PROMPT, "s1", agent="Explore", extra=(("description", "prune tomato plants"),)).found
 
     # then
     assert [hit.path for hit in found.hits] == ["tomatoes.md"]
@@ -331,12 +332,16 @@ def test_recall_extra_sort_and_cap(make_index, embedder):
     config, conn = make_index({"personal": notes}, min_similarity=0.0)
 
     # when
-    found = Recall(config, embedder).find(
-        conn,
-        "feed the cat twice",
-        "s1",
-        agent="Explore",
-        extra=(("description", "prune tomato plants"), ("first_sentence", "bake sourdough bread")),
+    found = (
+        Recall(config, embedder)
+        .find(
+            conn,
+            "feed the cat twice",
+            "s1",
+            agent="Explore",
+            extra=(("description", "prune tomato plants"), ("first_sentence", "bake sourdough bread")),
+        )
+        .found
     )
 
     # then
@@ -386,3 +391,55 @@ def test_recall_speed(tmp_path: Path):
     assert chunks >= 5_000
     assert median < 0.3
     assert pasted < 0.3
+
+
+@pytest.mark.parametrize(
+    "path, want",
+    [
+        pytest.param("tomato-09.md", "below_cutoff", id="below-cutoff"),
+        pytest.param("tomato-00.md", "seen", id="seen"),
+        pytest.param("tomato-06.md", "over_limit", id="over-limit"),
+        pytest.param("tomato-03.md", "added", id="added"),
+    ],
+)
+def test_recall_candidates(make_index, embedder, path: str, want: str):
+    # given
+    notes = {f"tomato-{i:02d}.md": f"# Tomatoes {i}\n\nprune tomato plants {'often ' * i}\n" for i in range(12)}
+    notes["cats.md"] = CATS
+    config, conn = make_index({"personal": notes}, min_similarity=0.125)
+    recall = Recall(config, embedder)
+    recall.find(conn, PROMPT, "session-1")
+
+    # when
+    attempt = recall.find(conn, PROMPT, "session-1")
+
+    # then
+    similarities = [c.similarity for c in attempt.candidates]
+    outcomes = {c.path: c.outcome for c in attempt.candidates}
+    assert len(attempt.candidates) == 10
+    assert similarities == sorted(similarities, reverse=True)
+    assert outcomes[path] == want
+    assert [hit.path for hit in attempt.found.hits] == ["tomato-03.md", "tomato-04.md", "tomato-05.md"]
+
+
+@pytest.mark.parametrize(
+    "prompt, enabled, want",
+    [
+        pytest.param(PROMPT, True, "added", id="added"),
+        pytest.param("feed the hungry cat tonight about taxes", True, "nothing", id="nothing"),
+        pytest.param("tomatoes please", True, "short", id="short"),
+        pytest.param(PROMPT, False, "disabled", id="disabled"),
+    ],
+)
+def test_recall_attempt_outcome(make_index, embedder, prompt: str, enabled: bool, want: str):
+    # given
+    config, conn = make_index({"personal": {"tomatoes.md": TOMATO}}, min_similarity=0.3)
+    config.recall_enabled = enabled
+
+    # when
+    attempt = Recall(config, embedder).find(conn, prompt, "session-1")
+
+    # then
+    assert attempt.outcome == want
+    assert (attempt.found is not None) == (want == "added")
+    assert attempt.query_words == (len(prompt.split()) if want != "short" else 0)

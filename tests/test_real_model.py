@@ -112,9 +112,9 @@ def test_agent_recall_long_task(tmp_path):
     unrelated_extra = (("description", "Find HTTP retry logic"), ("first_sentence", first_sentence(UNRELATED_TASK)))
 
     # when
-    alone = recall.find(conn, HAND_TEST_TASK, "s1", agent="Explore")
-    with_extra = recall.find(conn, HAND_TEST_TASK, "s1", agent="Explore", extra=extra)
-    unrelated = recall.find(conn, UNRELATED_TASK, "s1", agent="Explore", extra=unrelated_extra)
+    alone = recall.find(conn, HAND_TEST_TASK, "s1", agent="Explore").found
+    with_extra = recall.find(conn, HAND_TEST_TASK, "s1", agent="Explore", extra=extra).found
+    unrelated = recall.find(conn, UNRELATED_TASK, "s1", agent="Explore", extra=unrelated_extra).found
     conn.close()
 
     # then

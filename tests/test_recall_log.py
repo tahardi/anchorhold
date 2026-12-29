@@ -7,68 +7,169 @@ from pathlib import Path
 import pytest
 
 from anchorhold import recall_log
-from anchorhold.recall import Hit
+from anchorhold.recall import Attempt, Candidate, Found, Hit
 
 NOTE_TEXT = "the secret ingredient is smoked paprika"
-HITS = [
-    Hit("personal", "kitchen/soup.md", "Soup > Spices", ["cooking"], NOTE_TEXT, 0.61234, "description"),
-    Hit("shared", "garden.md", "", [], NOTE_TEXT, 0.5),
-]
+NOW = datetime(2026, 12, 19, 9, 30).astimezone()
+SETTINGS = {"min_similarity": 0.45, "model": "mini", "version": "0.1.0", "vaults": ["personal"]}
+HIT = Hit("personal", "kitchen/soup.md", "Soup > Spices", ["cooking"], NOTE_TEXT, 0.61234, "description")
+ADDED = Attempt(
+    "added",
+    Found(context="x" * 120, notice="anchorhold: added kitchen/soup.md > Soup > Spices", hits=[HIT], cut=[True]),
+    [
+        Candidate("personal", "kitchen/soup.md", "Soup > Spices", 0.61234, "description", "added"),
+        Candidate("shared", "garden.md", "", 0.3, "prompt", "below_cutoff"),
+    ],
+    7,
+)
+NOTHING = Attempt("nothing", None, [Candidate("shared", "garden.md", "", 0.3, "prompt", "below_cutoff")], 5)
+
+
+def _lines(folder: Path) -> list[dict]:
+    text = (folder / "recall-2026-12-19.jsonl").read_text(encoding="utf-8")
+    assert NOTE_TEXT not in text
+    return [json.loads(line) for line in text.splitlines()]
 
 
 @pytest.mark.parametrize(
-    "kwargs, want_agent",
+    "attempt, agent, want",
     [
-        pytest.param({}, None, id="typed-prompt"),
-        pytest.param({"agent": "Explore"}, "Explore", id="agent"),
+        pytest.param(
+            ADDED,
+            None,
+            {
+                "agent": None,
+                "outcome": "added",
+                "query_words": 7,
+                "candidates": [
+                    {
+                        "vault": "personal",
+                        "path": "kitchen/soup.md",
+                        "heading": "Soup > Spices",
+                        "similarity": 0.6123,
+                        "search": "description",
+                        "outcome": "added",
+                    },
+                    {
+                        "vault": "shared",
+                        "path": "garden.md",
+                        "heading": "",
+                        "similarity": 0.3,
+                        "search": "prompt",
+                        "outcome": "below_cutoff",
+                    },
+                ],
+                "added_chars": 120,
+                "cut": [True],
+            },
+            id="added",
+        ),
+        pytest.param(
+            NOTHING,
+            None,
+            {
+                "agent": None,
+                "outcome": "nothing",
+                "query_words": 5,
+                "candidates": [
+                    {
+                        "vault": "shared",
+                        "path": "garden.md",
+                        "heading": "",
+                        "similarity": 0.3,
+                        "search": "prompt",
+                        "outcome": "below_cutoff",
+                    }
+                ],
+                "added_chars": 0,
+                "cut": [],
+            },
+            id="nothing",
+        ),
+        pytest.param(
+            Attempt("short", None, [], 0),
+            "Explore",
+            {"agent": "Explore", "outcome": "short", "query_words": 0, "candidates": [], "added_chars": 0, "cut": []},
+            id="agent",
+        ),
     ],
 )
-def test_write(tmp_path: Path, kwargs: dict, want_agent: str | None):
+def test_write_recall(tmp_path: Path, attempt: Attempt, agent: str | None, want: dict):
     # given
-    now = datetime(2026, 12, 19, 9, 30).astimezone()
+    ms = 42
 
     # when
-    recall_log.write("session-1", HITS, folder=tmp_path, now=now, **kwargs)
+    recall_log.write_recall("session-1", attempt, SETTINGS, ms, agent=agent, folder=tmp_path, now=NOW)
 
     # then
-    text = (tmp_path / "recall-2026-12-19.jsonl").read_text(encoding="utf-8")
-    lines = [json.loads(line) for line in text.splitlines()]
-    assert lines == [
+    assert _lines(tmp_path) == [
         {
-            "time": now.isoformat(timespec="seconds"),
+            "kind": "recall",
+            "time": NOW.isoformat(timespec="seconds"),
+            "session_id": "session-1",
+            "agent": want["agent"],
+            "outcome": want["outcome"],
+            "query_words": want["query_words"],
+            "ms": 42,
+            "settings": SETTINGS,
+            "candidates": want["candidates"],
+            "added_chars": want["added_chars"],
+            "cut": want["cut"],
+        }
+    ]
+
+
+def test_write_search(tmp_path: Path):
+    # given
+    results = [{"vault": "personal", "path": "kitchen/soup.md", "heading": "Soup > Spices"}]
+
+    # when
+    recall_log.write_search("session-1", "soup spices", "hybrid", None, results, folder=tmp_path, now=NOW)
+
+    # then
+    assert _lines(tmp_path) == [
+        {
+            "kind": "search",
+            "time": NOW.isoformat(timespec="seconds"),
+            "session_id": "session-1",
+            "query": "soup spices",
+            "mode": "hybrid",
+            "vault": None,
+            "results": results,
+        }
+    ]
+
+
+def test_write_get_note(tmp_path: Path):
+    # given
+    path = "kitchen/soup.md"
+
+    # when
+    recall_log.write_get_note("session-1", "personal", path, "Spices", 2, folder=tmp_path, now=NOW)
+
+    # then
+    assert _lines(tmp_path) == [
+        {
+            "kind": "get_note",
+            "time": NOW.isoformat(timespec="seconds"),
             "session_id": "session-1",
             "vault": "personal",
-            "path": "kitchen/soup.md",
-            "heading": "Soup > Spices",
-            "similarity": 0.6123,
-            "agent": want_agent,
-            "search": "description",
-        },
-        {
-            "time": now.isoformat(timespec="seconds"),
-            "session_id": "session-1",
-            "vault": "shared",
-            "path": "garden.md",
-            "heading": "",
-            "similarity": 0.5,
-            "agent": want_agent,
-            "search": "prompt",
-        },
+            "path": path,
+            "heading": "Spices",
+            "part": 2,
+        }
     ]
-    assert NOTE_TEXT not in text
 
 
 def test_write_appends(tmp_path: Path):
     # given
-    now = datetime(2026, 12, 19, 9, 30).astimezone()
-    recall_log.write("session-1", HITS[:1], folder=tmp_path, now=now)
+    recall_log.write_recall("session-1", NOTHING, SETTINGS, 1, folder=tmp_path, now=NOW)
 
     # when
-    recall_log.write("session-2", HITS[:1], folder=tmp_path, now=now)
+    recall_log.write_search("session-2", "soup", "keyword", None, [], folder=tmp_path, now=NOW)
 
     # then
-    lines = (tmp_path / "recall-2026-12-19.jsonl").read_text(encoding="utf-8").splitlines()
-    assert [json.loads(line)["session_id"] for line in lines] == ["session-1", "session-2"]
+    assert [line["session_id"] for line in _lines(tmp_path)] == ["session-1", "session-2"]
 
 
 def test_write_failure(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
@@ -77,7 +178,7 @@ def test_write_failure(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
     folder.write_text("", encoding="utf-8", newline="")
 
     # when
-    recall_log.write("session-1", HITS, folder=folder)
+    recall_log.write_recall("session-1", ADDED, SETTINGS, 1, folder=folder)
 
     # then
     err = capsys.readouterr().err

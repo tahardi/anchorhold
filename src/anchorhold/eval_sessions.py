@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import random
 import re
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -15,6 +16,7 @@ COMMAND_NAME = re.compile(r"<command-name>(.*?)</command-name>", re.S)
 COMMAND_ARGS = re.compile(r"<command-args>(.*?)</command-args>", re.S)
 SEARCH_SUFFIX = "__anchorhold_search"
 GET_NOTE_SUFFIX = "__anchorhold_get_note"
+QUIET_SECONDS = 6 * 3600
 
 
 @dataclass(frozen=True)
@@ -115,7 +117,7 @@ def collect(
     eval_folder = folder.resolve()
     sessions = []
     for path in sorted(projects.glob("*/*.jsonl")):
-        if path.stem in done:
+        if path.stem in done or time.time() - path.stat().st_mtime < QUIET_SECONDS:
             continue
         session = read_session(path)
         if session.started is None or not since <= session.started <= until:

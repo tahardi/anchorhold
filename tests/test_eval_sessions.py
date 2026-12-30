@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import time
 from datetime import date
 from pathlib import Path
 
@@ -235,6 +237,8 @@ def _session(projects: Path, session_id: str, day: str, prompts: int, cwd: str =
     folder.mkdir(parents=True, exist_ok=True)
     lines = [{**human(f"prompt number {n} about herbs", f"{day}T09:00:00Z"), "cwd": cwd} for n in range(prompts)]
     _write(folder / f"{session_id}.jsonl", lines)
+    old = time.time() - 7 * 3600
+    os.utime(folder / f"{session_id}.jsonl", (old, old))
 
 
 SINCE, UNTIL, DAY = date(2026, 12, 1), date(2026, 12, 10), date(2026, 12, 5)
@@ -253,6 +257,7 @@ SINCE, UNTIL, DAY = date(2026, 12, 1), date(2026, 12, 10), date(2026, 12, 5)
         "one-day",
         "since-after-until",
         "frozen",
+        "still-open",
     ],
 )
 def test_collect(tmp_path: Path, case: str):
@@ -266,6 +271,9 @@ def test_collect(tmp_path: Path, case: str):
         _session(projects, "mine", "2026-12-05", 3, cwd=str(folder / "work"))
     if case == "no-human-prompt":
         _write(projects / "-work-garden" / "quiet.jsonl", [tool_use(SEARCH, "t1", {"query": "herbs"})])
+    if case == "still-open":
+        _session(projects, "open", "2026-12-05", 3)
+        os.utime(projects / "-work-garden" / "open.jsonl")
     if case == "frozen":
         folder.mkdir()
         (folder / "grades.frozen").touch()
@@ -284,7 +292,7 @@ def test_collect(tmp_path: Path, case: str):
         # then
         assert str(raised.value) == errors[case]
         return
-    target = 100 if case in ("outside-window", "eval-folder-cwd", "no-human-prompt", "one-day") else 7
+    target = 100 if case in ("outside-window", "eval-folder-cwd", "no-human-prompt", "one-day", "still-open") else 7
     got = collect(folder, projects, since, until, prompts=target, seed=1)
 
     # then
@@ -310,5 +318,8 @@ def test_collect(tmp_path: Path, case: str):
     elif case == "no-human-prompt":
         assert got == (6, 18)
         assert "quiet" not in sessions
+    elif case == "still-open":
+        assert got == (6, 18)
+        assert "open" not in sessions
     else:
         assert "mine" not in sessions

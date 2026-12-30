@@ -395,7 +395,8 @@ uv run anchorhold eval split
 - `collect` reads Claude Code's session files under `~/.claude/projects` (or `--projects DIR`) and
   appends whole sessions, in a fixed random order (`--seed N`), until the folder holds at least
   `--prompts` prompts. A later run with a larger `--prompts` adds sessions and keeps the earlier
-  rows, so collect again before Claude Code deletes old session files.
+  rows, so collect again before Claude Code deletes old session files. It skips a session whose
+  file changed in the last 6 hours, since it may still be open; a later run picks it up.
 - `pool` lists up to 12 candidate sections for each new prompt: the 8 closest by similarity, the 4
   best by keyword, and any section the session searched for or opened by hand.
 - `split` refuses until every pair is graded, then freezes the grades and splits the sessions one

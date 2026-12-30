@@ -84,6 +84,39 @@ SUBAGENT_LINES = [
     [
         pytest.param([human(FIRST)], [prompt_row(0, FIRST)], [], id="user-prompt"),
         pytest.param(
+            [human(FIRST), {**human(SECOND), "isSidechain": True}],
+            [prompt_row(0, FIRST)],
+            [],
+            id="sidechain-human-skipped",
+        ),
+        pytest.param(
+            [human("<command-name>/x</command-name>\n<command-args></command-args>")],
+            [prompt_row(0, "/x", kind="follow_up")],
+            [],
+            id="slash-command-no-args",
+        ),
+        pytest.param(
+            [human(FIRST), tool_use(SEARCH, "t1", {"query": "herbs"}), human(SECOND)],
+            [prompt_row(0, FIRST), prompt_row(1, SECOND)],
+            [],
+            id="search-without-result",
+        ),
+        pytest.param(
+            [human(FIRST), tool_use(SEARCH, "t1", {"query": "herbs"}), tool_result("t1", "error: index busy")],
+            [prompt_row(0, FIRST)],
+            [],
+            id="search-result-not-json",
+        ),
+        pytest.param(
+            [human(FIRST), tool_use("Agent", "z9", AGENT_INPUT)],
+            [
+                prompt_row(0, FIRST),
+                prompt_row(1, AGENT_INPUT["prompt"], kind="agent", agent="Explore", description="find herb notes"),
+            ],
+            [],
+            id="subagent-of-other-call-ignored",
+        ),
+        pytest.param(
             [human(SLASH)],
             [prompt_row(0, "/x a b c")],
             [],
@@ -209,7 +242,17 @@ SINCE, UNTIL = date(2026, 12, 1), date(2026, 12, 10)
 
 @pytest.mark.parametrize(
     "case",
-    ["target-reached", "same-seed-same-sessions", "appends", "outside-window", "eval-folder-cwd", "no-projects"],
+    [
+        "target-reached",
+        "same-seed-same-sessions",
+        "appends",
+        "outside-window",
+        "eval-folder-cwd",
+        "no-human-prompt",
+        "no-projects",
+        "since-after-until",
+        "frozen",
+    ],
 )
 def test_collect(tmp_path: Path, case: str):
     # given
@@ -222,14 +265,25 @@ def test_collect(tmp_path: Path, case: str):
         _session(projects, "mine", "2026-12-05", 3, cwd=str(folder / "work"))
 
     # when
-    if case == "no-projects":
+    if case == "no-human-prompt":
+        _write(projects / "-work-garden" / "quiet.jsonl", [tool_use(SEARCH, "t1", {"query": "herbs"})])
+    if case == "frozen":
+        folder.mkdir()
+        (folder / "grades.frozen").touch()
+    errors = {
+        "no-projects": f"collecting prompts: no session folder at {projects}",
+        "since-after-until": "collecting prompts: --since 2026-12-10 is after --until 2026-12-01",
+        "frozen": "collecting prompts: grades are frozen",
+    }
+    if case in errors:
+        since, until = (UNTIL, SINCE) if case == "since-after-until" else (SINCE, UNTIL)
         with pytest.raises(EvalError) as raised:
-            collect(folder, projects, SINCE, UNTIL)
+            collect(folder, projects, since, until)
 
         # then
-        assert str(raised.value) == f"collecting prompts: no session folder at {projects}"
+        assert str(raised.value) == errors[case]
         return
-    target = 100 if case in ("outside-window", "eval-folder-cwd") else 7
+    target = 100 if case in ("outside-window", "eval-folder-cwd", "no-human-prompt") else 7
     got = collect(folder, projects, SINCE, UNTIL, prompts=target, seed=1)
 
     # then
@@ -250,5 +304,8 @@ def test_collect(tmp_path: Path, case: str):
     elif case == "outside-window":
         assert got == (6, 18)
         assert "late" not in sessions
+    elif case == "no-human-prompt":
+        assert got == (6, 18)
+        assert "quiet" not in sessions
     else:
         assert "mine" not in sessions

@@ -106,6 +106,8 @@ def collect(
     seed: int = 0,
 ) -> tuple[int, int]:
     check_open(folder, "collecting prompts")
+    if since > until:
+        raise EvalError(f"collecting prompts: --since {since} is after --until {until}")
     if not projects.is_dir():
         raise EvalError(f"collecting prompts: no session folder at {projects}")
     have = read_jsonl(folder / "prompts.jsonl")

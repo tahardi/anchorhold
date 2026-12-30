@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from datetime import date
 from pathlib import Path
 
@@ -25,18 +26,21 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     collect.add_argument("--since", type=date.fromisoformat, required=True, help="first day, YYYY-MM-DD")
     collect.add_argument("--until", type=date.fromisoformat, required=True, help="last day, YYYY-MM-DD")
     collect.add_argument("--prompts", type=int, default=300, help="collect until the folder holds this many")
-    collect.add_argument("--seed", type=int, default=0)
+    collect.add_argument("--seed", type=int, default=0, help="shuffle seed; the same seed picks the same sessions")
     collect.add_argument("--projects", type=_path, default=PROJECTS, help=f"session folder (default: {PROJECTS})")
-    parsers["split"].add_argument("--seed", type=int, default=0)
+    parsers["split"].add_argument("--seed", type=int, default=0, help="shuffle seed for the split")
 
 
 def run(args: argparse.Namespace) -> int:
     folder = args.folder or DEFAULT_FOLDER
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     if args.eval_command == "freeze":
         from . import config, eval_freeze
 
         cfg = config.load()
         stats = eval_freeze.freeze(folder, cfg)
+        for warning in stats.warnings:
+            print(f"warning: {warning}", file=sys.stderr)
         print(f"froze {len(cfg.vaults)} vaults into {folder}; chunks {stats.chunks}")
     elif args.eval_command == "collect":
         from . import eval_sessions

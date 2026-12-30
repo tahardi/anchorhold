@@ -48,7 +48,22 @@ def _prompt(turn: int, prompt: str, **extra) -> dict:
     return {**row, "agent": None, "description": None, **extra}
 
 
-@pytest.mark.parametrize("case", ["limits", "both", "recall-off", "short-prompt", "agent-description", "miss", "rerun"])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "limits",
+        "both",
+        "recall-off",
+        "short-prompt",
+        "agent-description",
+        "miss",
+        "miss-twice",
+        "miss-in-top",
+        "miss-recall-off",
+        "rerun",
+        "frozen",
+    ],
+)
 def test_build_pool(folder: Path, embedder, case: str):
     # given
     prompts = [
@@ -60,26 +75,26 @@ def test_build_pool(folder: Path, embedder, case: str):
     eval_data.append_jsonl(
         folder / "possible_misses.jsonl",
         [
-            {
-                "session_id": "s1",
-                "turn": 0,
-                "tool": "get_note",
-                "vault": "personal",
-                "path": "lake.md",
-                "heading": "Lake",
-            },
-            {
-                "session_id": "s1",
-                "turn": 0,
-                "tool": "search",
-                "vault": "personal",
-                "path": "lake.md",
-                "heading": "Nope",
-            },
+            {**MISS, "tool": "get_note", "heading": "Lake"},
+            {**MISS, "tool": "search", "heading": "Nope"},
+            {**MISS, "tool": "search", "heading": "Lake"},
+            {**MISS, "tool": "search", "path": "note00.md", "heading": "Watering"},
+            {**MISS, "tool": "search", "vault": "archive", "path": "old.md", "heading": "Old"},
         ],
     )
 
+    if case == "frozen":
+        (folder / "grades.frozen").touch()
+
     # when
+    if case == "frozen":
+        with pytest.raises(eval_data.EvalError) as raised:
+            build_pool(folder, embedder)
+
+        # then
+        assert str(raised.value) == "pooling sections: grades are frozen"
+        assert not (folder / "pool.jsonl").exists()
+        return
     got = build_pool(folder, embedder)
 
     # then
@@ -98,6 +113,12 @@ def test_build_pool(folder: Path, embedder, case: str):
     elif case == "short-prompt":
         assert not [r for r in rows if r["prompt_id"] == "s1:1"]
         assert got == (2, len(rows))
+    elif case == "miss-twice":
+        assert [r["path"] for r in first].count("lake.md") == 1
+    elif case == "miss-in-top":
+        assert {r["path"]: r["from"] for r in first}["note00.md"] == "both"
+    elif case == "miss-recall-off":
+        assert "old.md" not in {r["path"] for r in first}
     elif case == "agent-description":
         assert "zoo.md" in {r["path"] for r in rows if r["prompt_id"] == "s1:2"}
     elif case == "miss":

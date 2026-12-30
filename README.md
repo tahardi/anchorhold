@@ -379,7 +379,8 @@ everything except semantic search still works.
 
 The `anchorhold eval` commands build a test set from real prompts, so changes to automatic read can
 be measured on real work. Everything they write goes in one folder outside the repo, by default
-`~/.local/share/anchorhold-eval/`; pass `--folder PATH` to any of them to use another. Never commit
+`~/.local/share/anchorhold-eval/`; pass `--folder PATH` to any of them to use another. A new folder is
+created readable only by you. Never commit
 that folder: it holds copies of your notes and your prompts.
 
 ```bash

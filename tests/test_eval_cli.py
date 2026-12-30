@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from datetime import date
 from pathlib import Path
 
@@ -15,14 +16,16 @@ from anchorhold.indexer import IndexStats
 def _fake_freeze(calls: list):
     def freeze(folder: Path, config: Config) -> IndexStats:
         calls.append({"folder": folder, "config": config})
-        return IndexStats(chunks=812)
+        return IndexStats(chunks=812, warnings=["indexing: note.md: bad front matter"])
 
     return freeze
 
 
 def _fake_collect(calls: list):
     def collect(folder: Path, projects: Path, since: date, until: date, prompts: int, seed: int) -> tuple[int, int]:
-        calls.append({"folder": folder, "projects": projects, "since": since, "until": until, "prompts": prompts})
+        calls.append(
+            {"folder": folder, "projects": projects, "since": since, "until": until, "prompts": prompts, "seed": seed}
+        )
         eval_data.append_jsonl(folder / "possible_misses.jsonl", [{"n": n} for n in range(9)])
         return 14, 301
 
@@ -61,9 +64,26 @@ def _fake_split(calls: list):
             "collect",
             (eval_sessions, "collect"),
             _fake_collect,
-            ["--since", "2026-12-01", "--until", "2026-12-20", "--prompts", "40", "--projects", "{tmp}/projects"],
+            [
+                "--since",
+                "2026-12-01",
+                "--until",
+                "2026-12-20",
+                "--prompts",
+                "40",
+                "--seed",
+                "3",
+                "--projects",
+                "{tmp}/projects",
+            ],
             "collected 14 sessions, 301 prompts; 9 possible misses\n",
-            {"since": date(2026, 12, 1), "until": date(2026, 12, 20), "prompts": 40, "projects": "{tmp}/projects"},
+            {
+                "since": date(2026, 12, 1),
+                "until": date(2026, 12, 20),
+                "prompts": 40,
+                "seed": 3,
+                "projects": "{tmp}/projects",
+            },
             id="collect",
         ),
         pytest.param(
@@ -116,7 +136,11 @@ def test_eval_commands(
 
     # then
     assert code == 0
-    assert capsys.readouterr().out == want_out.format(folder=folder)
+    captured = capsys.readouterr()
+    assert captured.out == want_out.format(folder=folder)
+    assert captured.err == ("warning: indexing: note.md: bad front matter\n" if name == "freeze" else "")
+    if sys.platform != "win32":
+        assert folder.stat().st_mode & 0o777 == 0o700
     assert calls[0]["folder"] == folder
     for key, value in want_call.items():
         assert calls[0][key] == (Path(value.format(tmp=tmp_path)) if isinstance(value, str) else value)

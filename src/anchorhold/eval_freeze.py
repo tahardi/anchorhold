@@ -16,7 +16,7 @@ from .indexer import IndexStats
 def freeze(folder: Path, config: Config, embedder: Embedder | None = None) -> IndexStats:
     copies = folder / "vaults"
     if copies.exists() or (folder / "config.yaml").exists():
-        raise EvalError(f"freezing vaults: {folder} already holds a frozen copy")
+        raise EvalError(f"freezing vaults: {folder} already holds a frozen copy; delete it or pass another --folder")
     for v in config.vaults:
         if not v.path.is_dir():
             raise EvalError(f"freezing vaults: vault {v.name!r} not found: {v.path}")

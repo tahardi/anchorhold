@@ -1,0 +1,143 @@
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from anchorhold import cli, eval_cli, eval_data, eval_freeze, eval_pool, eval_sessions, eval_split
+from anchorhold import config as config_mod
+from anchorhold.config import Config
+from anchorhold.eval_data import EvalError
+from anchorhold.indexer import IndexStats
+
+
+def _fake_freeze(calls: list):
+    def freeze(folder: Path, config: Config) -> IndexStats:
+        calls.append({"folder": folder, "config": config})
+        return IndexStats(chunks=812)
+
+    return freeze
+
+
+def _fake_collect(calls: list):
+    def collect(folder: Path, projects: Path, since: date, until: date, prompts: int, seed: int) -> tuple[int, int]:
+        calls.append({"folder": folder, "projects": projects, "since": since, "until": until, "prompts": prompts})
+        eval_data.append_jsonl(folder / "possible_misses.jsonl", [{"n": n} for n in range(9)])
+        return 14, 301
+
+    return collect
+
+
+def _fake_pool(calls: list):
+    def build_pool(folder: Path) -> tuple[int, int]:
+        calls.append({"folder": folder})
+        return 288, 2950
+
+    return build_pool
+
+
+def _fake_split(calls: list):
+    def split(folder: Path, seed: int) -> dict:
+        calls.append({"folder": folder, "seed": seed})
+        return {"seed": seed, "tune": ["a"] * 9, "score": ["b"] * 19}
+
+    return split
+
+
+@pytest.mark.parametrize(
+    "name, target, fake, args, want_out, want_call",
+    [
+        pytest.param(
+            "freeze",
+            (eval_freeze, "freeze"),
+            _fake_freeze,
+            [],
+            "froze 2 vaults into {folder}; chunks 812\n",
+            {},
+            id="freeze",
+        ),
+        pytest.param(
+            "collect",
+            (eval_sessions, "collect"),
+            _fake_collect,
+            ["--since", "2026-12-01", "--until", "2026-12-20", "--prompts", "40", "--projects", "{tmp}/projects"],
+            "collected 14 sessions, 301 prompts; 9 possible misses\n",
+            {"since": date(2026, 12, 1), "until": date(2026, 12, 20), "prompts": 40, "projects": "{tmp}/projects"},
+            id="collect",
+        ),
+        pytest.param(
+            "pool",
+            (eval_pool, "build_pool"),
+            _fake_pool,
+            [],
+            "pooled 288 prompts, 2,950 pairs\n",
+            {},
+            id="pool",
+        ),
+        pytest.param(
+            "split",
+            (eval_split, "split"),
+            _fake_split,
+            ["--seed", "5"],
+            "tune 9 sessions, score 19 sessions\n",
+            {"seed": 5},
+            id="split",
+        ),
+    ],
+)
+@pytest.mark.parametrize("with_folder", [True, False], ids=["folder", "default-folder"])
+def test_eval_commands(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    shared_config: Config,
+    name: str,
+    target: tuple,
+    fake,
+    args: list[str],
+    want_out: str,
+    want_call: dict,
+    with_folder: bool,
+):
+    # given
+    calls: list[dict] = []
+    monkeypatch.setattr(*target, fake(calls))
+    monkeypatch.setattr(config_mod, "load", lambda path=None: shared_config)
+    default = tmp_path / "default-eval"
+    monkeypatch.setattr(eval_cli, "DEFAULT_FOLDER", default)
+    folder = tmp_path / "eval" if with_folder else default
+    argv = ["eval", name, *(a.format(tmp=tmp_path) for a in args)]
+    if with_folder:
+        argv += ["--folder", str(folder)]
+
+    # when
+    code = cli.main(argv)
+
+    # then
+    assert code == 0
+    assert capsys.readouterr().out == want_out.format(folder=folder)
+    assert calls[0]["folder"] == folder
+    for key, value in want_call.items():
+        assert calls[0][key] == (Path(value.format(tmp=tmp_path)) if isinstance(value, str) else value)
+    if name == "freeze":
+        assert calls[0]["config"] is shared_config
+
+
+def test_eval_reports_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    # given
+    def fail(folder: Path) -> tuple[int, int]:
+        raise EvalError("pooling sections: grades are frozen")
+
+    monkeypatch.setattr(eval_pool, "build_pool", fail)
+
+    # when
+    code = cli.main(["eval", "pool", "--folder", str(tmp_path)])
+
+    # then
+    assert code == 2
+    assert capsys.readouterr().err == "pooling sections: grades are frozen\n"

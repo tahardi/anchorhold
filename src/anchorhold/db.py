@@ -339,6 +339,15 @@ def vec_search(
     ).fetchall()
 
 
+def find_section(conn: sqlite3.Connection, vault: str, path: str, heading: str) -> sqlite3.Row | None:
+    return conn.execute(
+        """SELECT c.*, n.vault, n.path, n.tags, NULL AS score
+           FROM chunks c JOIN notes n ON n.id = c.note_id
+           WHERE n.vault = ? AND n.path = ? AND c.heading_path = ? ORDER BY c.seq LIMIT 1""",
+        (vault, path, heading),
+    ).fetchone()
+
+
 def find_notes(conn: sqlite3.Connection, path: str, vault: str | None = None) -> list[sqlite3.Row]:
     if PATH_SEPARATOR == "\\":
         path = path.replace("\\", "/")

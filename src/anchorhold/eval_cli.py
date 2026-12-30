@@ -1,0 +1,69 @@
+from __future__ import annotations
+
+import argparse
+from datetime import date
+from pathlib import Path
+
+from .eval_data import DEFAULT_FOLDER, read_jsonl
+
+PROJECTS = Path("~/.claude/projects").expanduser()
+
+
+def add_parser(sub: argparse._SubParsersAction) -> None:
+    p_eval = sub.add_parser("eval", help="build the automatic read test from real prompts")
+    eval_sub = p_eval.add_subparsers(dest="eval_command", required=True)
+    commands = {
+        "freeze": "copy the configured vaults and index the copy",
+        "collect": "collect whole sessions of prompts from Claude Code's session files",
+        "pool": "list candidate sections for each collected prompt",
+        "split": "freeze the grades and split sessions into tune and score",
+    }
+    parsers = {name: eval_sub.add_parser(name, help=text) for name, text in commands.items()}
+    for parser in parsers.values():
+        parser.add_argument("--folder", type=_path, help=f"eval data folder (default: {DEFAULT_FOLDER})")
+    collect = parsers["collect"]
+    collect.add_argument("--since", type=date.fromisoformat, required=True, help="first day, YYYY-MM-DD")
+    collect.add_argument("--until", type=date.fromisoformat, required=True, help="last day, YYYY-MM-DD")
+    collect.add_argument("--prompts", type=int, default=300, help="collect until the folder holds this many")
+    collect.add_argument("--seed", type=int, default=0)
+    collect.add_argument("--projects", type=_path, default=PROJECTS, help=f"session folder (default: {PROJECTS})")
+    parsers["split"].add_argument("--seed", type=int, default=0)
+
+
+def run(args: argparse.Namespace) -> int:
+    folder = args.folder or DEFAULT_FOLDER
+    if args.eval_command == "freeze":
+        from . import config, eval_freeze
+
+        cfg = config.load()
+        stats = eval_freeze.freeze(folder, cfg)
+        print(f"froze {len(cfg.vaults)} vaults into {folder}; chunks {stats.chunks}")
+    elif args.eval_command == "collect":
+        from . import eval_sessions
+
+        misses = len(read_jsonl(folder / "possible_misses.jsonl"))
+        sessions, prompts = eval_sessions.collect(
+            folder,
+            args.projects,
+            args.since,
+            args.until,
+            prompts=args.prompts,
+            seed=args.seed,
+        )
+        misses = len(read_jsonl(folder / "possible_misses.jsonl")) - misses
+        print(f"collected {sessions} sessions, {prompts} prompts; {misses} possible misses")
+    elif args.eval_command == "pool":
+        from . import eval_pool
+
+        prompts, pairs = eval_pool.build_pool(folder)
+        print(f"pooled {prompts:,} prompts, {pairs:,} pairs")
+    else:
+        from . import eval_split
+
+        result = eval_split.split(folder, seed=args.seed)
+        print(f"tune {len(result['tune'])} sessions, score {len(result['score'])} sessions")
+    return 0
+
+
+def _path(value: str) -> Path:
+    return Path(value).expanduser()

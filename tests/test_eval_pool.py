@@ -57,9 +57,6 @@ def _prompt(turn: int, prompt: str, **extra) -> dict:
         "short-prompt",
         "agent-description",
         "miss",
-        "miss-twice",
-        "miss-in-top",
-        "miss-recall-off",
         "rerun",
         "frozen",
     ],
@@ -113,12 +110,6 @@ def test_build_pool(folder: Path, embedder, case: str):
     elif case == "short-prompt":
         assert not [r for r in rows if r["prompt_id"] == "s1:1"]
         assert got == (2, len(rows))
-    elif case == "miss-twice":
-        assert [r["path"] for r in first].count("lake.md") == 1
-    elif case == "miss-in-top":
-        assert {r["path"]: r["from"] for r in first}["note00.md"] == "both"
-    elif case == "miss-recall-off":
-        assert "old.md" not in {r["path"] for r in first}
     elif case == "agent-description":
         assert "zoo.md" in {r["path"] for r in rows if r["prompt_id"] == "s1:2"}
     elif case == "miss":

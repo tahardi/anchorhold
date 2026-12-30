@@ -165,3 +165,33 @@ def test_eval_reports_error(
     # then
     assert code == 2
     assert capsys.readouterr().err == "pooling sections: grades are frozen\n"
+
+
+@pytest.mark.parametrize(
+    "mode, warns",
+    [
+        pytest.param(0o755, sys.platform != "win32", id="open"),
+        pytest.param(0o700, False, id="private"),
+    ],
+)
+def test_eval_existing_folder(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    mode: int,
+    warns: bool,
+):
+    # given
+    folder = tmp_path / "eval"
+    folder.mkdir()
+    folder.chmod(mode)
+    monkeypatch.setattr(eval_pool, "build_pool", _fake_pool([]))
+
+    # when
+    code = cli.main(["eval", "pool", "--folder", str(folder)])
+
+    # then
+    assert code == 0
+    want = f"warning: {folder} can be read by other users; run chmod 700 on it\n" if warns else ""
+    assert capsys.readouterr().err == want
+    assert folder.stat().st_mode & 0o777 == mode or sys.platform == "win32"

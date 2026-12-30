@@ -237,7 +237,7 @@ def _session(projects: Path, session_id: str, day: str, prompts: int, cwd: str =
     _write(folder / f"{session_id}.jsonl", lines)
 
 
-SINCE, UNTIL = date(2026, 12, 1), date(2026, 12, 10)
+SINCE, UNTIL, DAY = date(2026, 12, 1), date(2026, 12, 10), date(2026, 12, 5)
 
 
 @pytest.mark.parametrize(
@@ -250,6 +250,7 @@ SINCE, UNTIL = date(2026, 12, 1), date(2026, 12, 10)
         "eval-folder-cwd",
         "no-human-prompt",
         "no-projects",
+        "one-day",
         "since-after-until",
         "frozen",
     ],
@@ -263,28 +264,28 @@ def test_collect(tmp_path: Path, case: str):
         _session(projects, "late", "2026-12-20", 3)
     if case == "eval-folder-cwd":
         _session(projects, "mine", "2026-12-05", 3, cwd=str(folder / "work"))
-
-    # when
     if case == "no-human-prompt":
         _write(projects / "-work-garden" / "quiet.jsonl", [tool_use(SEARCH, "t1", {"query": "herbs"})])
     if case == "frozen":
         folder.mkdir()
         (folder / "grades.frozen").touch()
+    since, until = {"since-after-until": (UNTIL, SINCE), "one-day": (DAY, DAY)}.get(case, (SINCE, UNTIL))
     errors = {
         "no-projects": f"collecting prompts: no session folder at {projects}",
         "since-after-until": "collecting prompts: --since 2026-12-10 is after --until 2026-12-01",
         "frozen": "collecting prompts: grades are frozen",
     }
+
+    # when
     if case in errors:
-        since, until = (UNTIL, SINCE) if case == "since-after-until" else (SINCE, UNTIL)
         with pytest.raises(EvalError) as raised:
             collect(folder, projects, since, until)
 
         # then
         assert str(raised.value) == errors[case]
         return
-    target = 100 if case in ("outside-window", "eval-folder-cwd", "no-human-prompt") else 7
-    got = collect(folder, projects, SINCE, UNTIL, prompts=target, seed=1)
+    target = 100 if case in ("outside-window", "eval-folder-cwd", "no-human-prompt", "one-day") else 7
+    got = collect(folder, projects, since, until, prompts=target, seed=1)
 
     # then
     rows = eval_data.read_jsonl(folder / "prompts.jsonl")
@@ -304,6 +305,8 @@ def test_collect(tmp_path: Path, case: str):
     elif case == "outside-window":
         assert got == (6, 18)
         assert "late" not in sessions
+    elif case == "one-day":
+        assert got == (6, 18)
     elif case == "no-human-prompt":
         assert got == (6, 18)
         assert "quiet" not in sessions

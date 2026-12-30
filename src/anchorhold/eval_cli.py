@@ -33,7 +33,10 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
 
 def run(args: argparse.Namespace) -> int:
     folder = args.folder or DEFAULT_FOLDER
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not folder.is_dir():
+        folder.mkdir(mode=0o700, parents=True)
+    elif sys.platform != "win32" and folder.stat().st_mode & 0o077:
+        print(f"warning: {folder} can be read by other users; run chmod 700 on it", file=sys.stderr)
     if args.eval_command == "freeze":
         from . import config, eval_freeze
 

@@ -51,9 +51,9 @@ def check_freshness(config: Config, conn: Connection, embedder: Embedder, vault:
     watcher.start()
     try:
         deadline = time.monotonic() + wait
-        while not watcher.watching and time.monotonic() < deadline:
+        while watcher.runs < 1 and time.monotonic() < deadline:
             time.sleep(0.1)
-        if watcher.watching:
+        if watcher.runs >= 1:
             path = config.vault(vault).path / EDITED_NOTE
             path.write_text(EDITED_TEXT, encoding="utf-8", newline="")
             start = time.monotonic()
@@ -68,7 +68,13 @@ def check_freshness(config: Config, conn: Connection, embedder: Embedder, vault:
 
 
 def _found(
-    config: Config, conn: Connection, embedder: Embedder, vault: str, path: str, prompt: str, session: str
+    config: Config,
+    conn: Connection,
+    embedder: Embedder,
+    vault: str,
+    path: str,
+    prompt: str,
+    session: str,
 ) -> bool:
     found = Recall(config, embedder).find(conn, prompt, session).found
     return found is not None and any(hit.vault == vault and hit.path == path for hit in found.hits)

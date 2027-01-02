@@ -93,6 +93,24 @@ def test_nearest_rank(values: list[float], want: float):
             set(),
             id="agent-repeat-allowed",
         ),
+        pytest.param(
+            [
+                *_calls([1500.0, 3000.0]),
+                _row(20, added=[_section("a.md"), _section("b.md"), _section("c.md")], chars=2403),
+            ],
+            set(),
+            id="at-limits",
+        ),
+        pytest.param(
+            [_row(0, added=[_section("vm.md", tags=["xena-vm"], tags_shown=True)])],
+            set(),
+            id="xena-tag-shown",
+        ),
+        pytest.param(
+            [_row(0, added=[_section("a.md")]), _row(0, added=[_section("a.md")], session_id="s2")],
+            set(),
+            id="repeat-other-session",
+        ),
     ],
 )
 def test_check_rows(rows: list[dict], failing: set[str]):
@@ -106,7 +124,37 @@ def test_check_rows(rows: list[dict], failing: set[str]):
     assert limits["speed"]["first_ms"] == 2500.0
 
 
-def test_check_freshness(tmp_path: Path, embedder):
+class NeverWatching:
+    made: list[NeverWatching] = []
+
+    def __init__(self, config: Config, embedder) -> None:
+        self.watching = False
+        self.runs = 0
+        self.stopped = False
+        NeverWatching.made.append(self)
+
+    def start(self) -> None:
+        pass
+
+    def stop(self) -> None:
+        self.stopped = True
+
+
+@pytest.mark.parametrize(
+    "watcher, wait, want_edited",
+    [
+        pytest.param(None, 30.0, True, id="found"),
+        pytest.param(NeverWatching, 0.5, False, id="watcher-never-starts"),
+    ],
+)
+def test_check_freshness(
+    tmp_path: Path,
+    embedder,
+    monkeypatch: pytest.MonkeyPatch,
+    watcher: type | None,
+    wait: float,
+    want_edited: bool,
+):
     # given
     root = tmp_path / "personal"
     root.mkdir()
@@ -114,16 +162,24 @@ def test_check_freshness(tmp_path: Path, embedder):
     config = Config(vaults=[VaultConfig("personal", root)], db=tmp_path / "index.db")
     conn = db_mod.connect(config.db)
     indexer.run(conn, config, embedder=embedder)
+    NeverWatching.made.clear()
+    if watcher is not None:
+        monkeypatch.setattr(eval_limits, "Watcher", watcher)
 
     # when
     try:
-        fresh = check_freshness(config, conn, embedder, "personal", wait=30.0)
+        fresh = check_freshness(config, conn, embedder, "personal", wait=wait)
     finally:
         conn.close()
 
     # then
     assert fresh["saved"] is True
-    assert fresh["edited_s"] is not None and fresh["edited_s"] < 60
-    assert fresh["pass"] is True
     assert (root / eval_limits.SAVED_NOTE).is_file()
-    assert (root / eval_limits.EDITED_NOTE).is_file()
+    if want_edited:
+        assert fresh["edited_s"] is not None and fresh["edited_s"] < 60
+        assert fresh["pass"] is True
+        assert (root / eval_limits.EDITED_NOTE).is_file()
+    else:
+        assert fresh["edited_s"] is None
+        assert fresh["pass"] is False
+        assert [w.stopped for w in NeverWatching.made] == [True]

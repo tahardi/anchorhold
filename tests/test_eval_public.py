@@ -6,7 +6,7 @@ import pytest
 
 from anchorhold import eval_public
 from anchorhold.eval_data import EvalError
-from anchorhold.eval_public import build_public, public_prompts
+from anchorhold.eval_public import VM_PROMPT, build_public, public_prompts
 
 
 @pytest.mark.parametrize(
@@ -44,7 +44,15 @@ def test_build_public(
     assert indexed == {name for name, _ in want_vaults}
     assert (config.vault("public").path / "vm-release.md").is_file() == want_vm
     assert config.min_similarity == want_similarity
-    assert len(public_prompts()) == 31
+
+
+def test_public_prompts():
+    # when
+    prompts = public_prompts()
+
+    # then
+    assert len(prompts) == 31
+    assert prompts[-1] == VM_PROMPT
 
 
 def test_build_public_missing(tmp_path: Path, embedder, monkeypatch: pytest.MonkeyPatch):

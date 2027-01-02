@@ -352,3 +352,20 @@ def test_limits(
     for name in (*LIMIT_LINES, "freshness"):
         assert any(line.startswith(name) for line in lines), name
     assert any(line.startswith(want_speed) for line in lines)
+
+
+@pytest.mark.parametrize(
+    "flag, value, message",
+    [
+        pytest.param("--rounds", "0", "--rounds: must be at least 1", id="rounds-zero"),
+        pytest.param("--filler", "-1", "--filler: must be at least 0", id="filler-negative"),
+    ],
+)
+def test_limits_errors(capsys: pytest.CaptureFixture[str], flag: str, value: str, message: str):
+    # when
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["eval", "limits", flag, value])
+
+    # then
+    assert exit_info.value.code == 2
+    assert message in capsys.readouterr().err

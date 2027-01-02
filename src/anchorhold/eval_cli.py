@@ -45,8 +45,8 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     run_parser.add_argument("--set", choices=("tune", "score"), default="score", help="sessions to replay")
     limits = eval_sub.add_parser("limits", help="check automatic read's hard limits on public test notes")
     limits.add_argument("--settings", type=_path, help="YAML file of recall settings to check")
-    limits.add_argument("--filler", type=int, default=6000, help="made-up sections to index (default: 6000)")
-    limits.add_argument("--rounds", type=int, default=3, help="times to replay the prompts (default: 3)")
+    limits.add_argument("--filler", type=_at_least(0), default=6000, help="made-up sections to index (default: 6000)")
+    limits.add_argument("--rounds", type=_at_least(1), default=3, help="times to replay the prompts (default: 3)")
 
 
 def run(args: argparse.Namespace) -> int:
@@ -231,9 +231,11 @@ def _print_limits(limits: dict) -> None:
             print(f"  {row['prompt_id']} {_label(row)}")
     if "freshness" in limits:
         fresh = limits["freshness"]
-        edited = f"after {fresh['edited_s']} s" if fresh["edited_s"] is not None else "never"
         saved = "found" if fresh["saved"] else "not found"
-        print(f"freshness {verdict('freshness')}: saved note {saved} on the next prompt; edited note found {edited}")
+        written = f"found after {fresh['edited_s']} s" if fresh["edited_s"] is not None else "not found within 60 s"
+        print(
+            f"freshness {verdict('freshness')}: saved note {saved} on the next prompt; note written on disk {written}"
+        )
 
 
 def _label(row: dict) -> str:
@@ -261,6 +263,16 @@ def _commit() -> tuple[str, bool]:
     except (OSError, subprocess.CalledProcessError):
         return "unknown", False
     return commit, bool(status.strip())
+
+
+def _at_least(minimum: int):
+    def count(value: str) -> int:
+        number = int(value)
+        if number < minimum:
+            raise argparse.ArgumentTypeError(f"must be at least {minimum}")
+        return number
+
+    return count
 
 
 def _path(value: str) -> Path:

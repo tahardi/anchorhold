@@ -32,6 +32,7 @@ def grade_pairs(folder: Path, read: Callable[[str], str] = input, show: Callable
     grades = graded(folder)
     place = _next_ungraded(order, grades, 0)
     done: set[tuple[str, str, str, str]] = set()
+    history: list[int] = []
     while place < len(order):
         pair = order[place]
         key = pair_key(pair)
@@ -42,9 +43,12 @@ def grade_pairs(folder: Path, read: Callable[[str], str] = input, show: Callable
         if grade == QUIT:
             break
         if grade == BACK:
-            if place == 0:
+            if history:
+                place = history.pop()
+            elif place > 0:
+                place -= 1
+            else:
                 show("nothing to go back to")
-            place = max(0, place - 1)
             continue
         enough = _ask_enough(read, show, pair, grade, default)
         if enough == QUIT:
@@ -61,6 +65,7 @@ def grade_pairs(folder: Path, read: Callable[[str], str] = input, show: Callable
         append_jsonl(folder / "grades.jsonl", [row])
         grades[key] = row
         done.add(key)
+        history.append(place)
         place = _next_ungraded(order, grades, place + 1)
     return len(done)
 

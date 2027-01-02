@@ -419,8 +419,9 @@ uv run anchorhold eval split
 - `suggest` asks Claude (Sonnet, through `claude -p` on your Claude Code login) for a grade for each
   pair that has none yet, 5 prompts per call (`--batch N`), and prints the cost so far after each
   call. On a Claude subscription that cost is what the calls would cost at API prices, not a
-  charge; the calls count toward your usage limits instead. The call loads no settings, plugins, tools, or MCP servers and saves no session file.
-  Answers are saved as they arrive, so a rerun only asks about pairs still missing.
+  charge; the calls count toward your usage limits instead. The call loads no settings, plugins,
+  tools, or MCP servers and saves no session file. Answers are saved as they arrive, so a rerun
+  only asks about pairs still missing.
 - `grade` shows each ungraded pair with its prompt, the two prompts before it, the section, and
   Claude's suggestion. Enter accepts it, `1` to `4` pick essential, useful, neutral, or distracting,
   `u` goes back one pair, and `q` quits. For a helpful section whose excerpt is cut, it also asks

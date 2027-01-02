@@ -132,6 +132,13 @@ def _reader(lines: list[str], asked: list[str]):
             2,
             id="skip-graded",
         ),
+        pytest.param(
+            "back-after-skip",
+            ["", "u", "3"],
+            [("Soil", "neutral", None), ("Herbs", "useful", True), ("Herbs", "neutral", None)],
+            1,
+            id="back-after-skip",
+        ),
         pytest.param("quit-resume", ["", "q"], [("Herbs", "useful", True)], 1, id="quit-resume"),
         pytest.param("interrupt", ["", "^C"], [("Herbs", "useful", True)], 1, id="interrupt"),
         pytest.param("eof", [], [], 0, id="eof"),
@@ -151,7 +158,7 @@ def test_grade_pairs(folder: Path, case: str, lines: list[str], want: list[tuple
         (folder / "suggestions.jsonl").unlink()
     if case == "helpful-over-neutral":
         eval_data.append_jsonl(folder / "suggestions.jsonl", [_suggestion(SOIL_PAIR, "neutral", None)])
-    if case == "skip-graded":
+    if case in ("skip-graded", "back-after-skip"):
         graded_at = "2027-01-01T10:00:00+00:00"
         eval_data.append_jsonl(
             folder / "grades.jsonl",
@@ -196,6 +203,13 @@ def test_grade_pairs(folder: Path, case: str, lines: list[str], want: list[tuple
         assert "no suggestion; type 1-4, u or q" in shown
     if case == "skip-graded":
         assert [text.split("\n", 1)[0] for text in shown if text.startswith("pair ")] == ["pair 1 of 3", "pair 3 of 3"]
+    if case == "back-after-skip":
+        assert [text.split("\n", 1)[0] for text in shown if text.startswith("pair ")] == [
+            "pair 1 of 3",
+            "pair 3 of 3",
+            "pair 1 of 3",
+            "pair 3 of 3",
+        ]
     if case == "quit-resume":
         assert remaining(folder) == 2
         shown.clear()

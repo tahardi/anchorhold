@@ -182,3 +182,57 @@ def test_check_open(tmp_path: Path, frozen: bool, error: str | None):
         assert str(raised.value) == error
         return
     eval_data.check_open(tmp_path, "pooling sections")
+
+
+def _turn(session: str, turn: int) -> dict:
+    return {"id": f"{session}:{turn}", "session_id": session, "turn": turn}
+
+
+@pytest.mark.parametrize(
+    "turn, want",
+    [
+        pytest.param(0, [], id="first"),
+        pytest.param(1, ["s1:0"], id="one-before"),
+        pytest.param(3, ["s1:1", "s1:2"], id="last-two"),
+    ],
+)
+def test_prompts_before(turn: int, want: list[str]):
+    # given
+    prompts = [_turn("s1", 3), _turn("s2", 2), _turn("s1", 0), _turn("s1", 2), _turn("s1", 1)]
+
+    # when
+    got = eval_data.prompts_before(prompts, _turn("s1", turn))
+
+    # then
+    assert [p["id"] for p in got] == want
+
+
+@pytest.mark.parametrize(
+    "heading, want",
+    [
+        pytest.param("Garden > Herbs", "personal:garden.md > Garden > Herbs", id="heading"),
+        pytest.param("", "personal:garden.md", id="no-heading"),
+    ],
+)
+def test_pair_label(heading: str, want: str):
+    # when
+    got = eval_data.pair_label({"vault": "personal", "path": "garden.md", "heading": heading})
+
+    # then
+    assert got == want
+
+
+@pytest.mark.parametrize(
+    "text, want",
+    [
+        pytest.param("one line", "> one line", id="one-line"),
+        pytest.param("first\n## second", "> first\n> ## second", id="lines"),
+        pytest.param("", "> ", id="empty"),
+    ],
+)
+def test_quote(text: str, want: str):
+    # when
+    got = eval_data.quote(text)
+
+    # then
+    assert got == want

@@ -30,7 +30,7 @@ def grade_pairs(folder: Path, read: Callable[[str], str] = input, show: Callable
     order = _in_order(folder, prompts)
     suggestions = {pair_key(row): row for row in read_jsonl(folder / "suggestions.jsonl")}
     grades = graded(folder)
-    place = next((n for n, pair in enumerate(order) if pair_key(pair) not in grades), len(order))
+    place = _next_ungraded(order, grades, 0)
     done: set[tuple[str, str, str, str]] = set()
     while place < len(order):
         pair = order[place]
@@ -61,7 +61,7 @@ def grade_pairs(folder: Path, read: Callable[[str], str] = input, show: Callable
         append_jsonl(folder / "grades.jsonl", [row])
         grades[key] = row
         done.add(key)
-        place += 1
+        place = _next_ungraded(order, grades, place + 1)
     return len(done)
 
 
@@ -82,9 +82,10 @@ def screen(pair: dict, prompt: dict, before: list[dict], suggestion: dict | None
     if suggestion is None:
         lines.append("suggested: none")
     else:
+        label = "your grade" if "graded_at" in suggestion else "suggested"
         enough = suggestion.get("excerpt_enough")
         note = "" if enough is None else f" (excerpt holds the needed fact: {'yes' if enough else 'no'})"
-        lines.append(f"suggested: {suggestion['grade']}{note}")
+        lines.append(f"{label}: {suggestion['grade']}{note}")
     lines.append(KEYS)
     return "\n".join(lines)
 
@@ -132,21 +133,18 @@ def _read(read: Callable[[str], str], prompt: str) -> str:
         return QUIT
 
 
+def _next_ungraded(order: list[dict], grades: dict, start: int) -> int:
+    return next((n for n in range(start, len(order)) if pair_key(order[n]) not in grades), len(order))
+
+
 def _in_order(folder: Path, prompts: list[dict]) -> list[dict]:
     pool = read_jsonl(folder / "pool.jsonl")
     if (folder / "grades.frozen").exists():
         pool = [pair for pair in pool if pair["from"] == "run"]
     sessions: dict[str, int] = {}
-    turns: dict[str, int] = {}
+    places: dict[str, tuple[int, int]] = {}
     for prompt in prompts:
         sessions.setdefault(prompt["session_id"], len(sessions))
-        turns[prompt["id"]] = prompt["turn"]
-    indexed = list(enumerate(pool))
-    indexed.sort(
-        key=lambda item: (
-            sessions.get(item[1]["prompt_id"].rsplit(":", 1)[0], len(sessions)),
-            turns.get(item[1]["prompt_id"], 0),
-            item[0],
-        )
-    )
+        places[prompt["id"]] = (sessions[prompt["session_id"]], prompt["turn"])
+    indexed = sorted(enumerate(pool), key=lambda item: (*places.get(item[1]["prompt_id"], (len(sessions), 0)), item[0]))
     return [pair for _, pair in indexed]

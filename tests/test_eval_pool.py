@@ -154,7 +154,7 @@ def test_excerpt_chars(hit: Hit):
     kept = excerpt_chars(hit)
 
     # then
-    shown, _ = recall._context([hit, hit, hit])
+    shown = recall._context([hit, hit, hit])[0]
     if kept == len(hit.text):
         assert hit.text in shown
         return

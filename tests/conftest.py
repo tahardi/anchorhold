@@ -80,14 +80,78 @@ def vm_marker() -> str:
     return VM_MARKER
 
 
+VM_NOTE = (
+    "---\ntitle: 'xena-vm: Release'\nsource: xena-vm\n---\n"
+    f"{VM_MARKER}\n\n# Release Steps\n\ntag the release candidate\n"
+)
+TOMATO = "# Tomatoes\n\nprune tomato plants after the first flowers\n"
+CATS = "# Cats\n\nfeed the cat twice a day\n"
+TOMATO_PROMPT = "when should I prune the tomato plants"
+RELEASE_PROMPT = "how do I tag the release candidate"
+
+
 @pytest.fixture
 def vm_note(vault: Path) -> str:
-    note = (
-        "---\ntitle: 'xena-vm: Release'\nsource: xena-vm\n---\n"
-        f"{VM_MARKER}\n\n# Release Steps\n\ntag the release candidate\n"
-    )
-    (vault / "vm-release.md").write_text(note, encoding="utf-8")
+    (vault / "vm-release.md").write_text(VM_NOTE, encoding="utf-8")
     return "vm-release.md"
+
+
+def _prompt(session_id: str, turn: int, prompt: str, kind: str = "topic_question", **fields) -> dict:
+    row = {
+        "id": f"{session_id}:{turn}",
+        "session_id": session_id,
+        "turn": turn,
+        "kind": kind,
+        "cwd": "/work/garden",
+        "prompt": prompt,
+        "agent": None,
+        "description": None,
+        "after_compact": False,
+    }
+    return {**row, **fields}
+
+
+def _grade(prompt_id: str, path: str, heading: str, grade: str) -> dict:
+    return {"prompt_id": prompt_id, "vault": "personal", "path": path, "heading": heading, "grade": grade}
+
+
+@pytest.fixture
+def eval_folder(tmp_path: Path, embedder) -> Path:
+    from anchorhold import eval_data, eval_freeze
+
+    source = tmp_path / "source"
+    source.mkdir()
+    for name, text in {"tomatoes.md": TOMATO, "cats.md": CATS, "vm-release.md": VM_NOTE}.items():
+        (source / name).write_text(text, encoding="utf-8", newline="")
+    folder = tmp_path / "eval"
+    cfg = Config(
+        vaults=[VaultConfig("personal", source)],
+        db=tmp_path / "unused.db",
+        min_similarity=0.3,
+        recall_notice=False,
+    )
+    eval_freeze.freeze(folder, cfg, embedder=embedder)
+    prompts = [
+        _prompt("s1", 0, TOMATO_PROMPT),
+        _prompt("s1", 1, "ok go", kind="follow_up"),
+        _prompt("s1", 2, TOMATO_PROMPT),
+        _prompt("s1", 3, TOMATO_PROMPT, kind="agent", agent="Explore", description="tomato pruning advice"),
+        _prompt("s2", 0, TOMATO_PROMPT),
+        _prompt("s2", 1, RELEASE_PROMPT, kind="project_task"),
+        _prompt("s2", 2, TOMATO_PROMPT, after_compact=True),
+    ]
+    eval_data.write_jsonl(folder / "prompts.jsonl", prompts)
+    grades = [
+        _grade("s1:0", "tomatoes.md", "Tomatoes", "essential"),
+        _grade("s1:3", "tomatoes.md", "Tomatoes", "useful"),
+        _grade("s2:0", "tomatoes.md", "Tomatoes", "useful"),
+        _grade("s2:1", "tomatoes.md", "Tomatoes", "distracting"),
+        _grade("s2:2", "tomatoes.md", "Tomatoes", "neutral"),
+    ]
+    eval_data.write_jsonl(folder / "grades.jsonl", grades)
+    (folder / "split.json").write_text('{"seed": 0, "score": ["s1", "s2"], "tune": []}\n', encoding="utf-8")
+    (folder / "pool.jsonl").write_text("", encoding="utf-8")
+    return folder
 
 
 @pytest.fixture

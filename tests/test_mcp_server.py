@@ -4,17 +4,33 @@ import argparse
 import asyncio
 import json
 import threading
+from datetime import datetime
 from pathlib import Path
 
 import pytest
 from filelock import FileLock
 
-from anchorhold import cli, indexer, mcp_server, recall_log
+from anchorhold import __version__, cli, indexer, mcp_server, recall_log
 from anchorhold import config as config_mod
 from anchorhold import db as db_mod
 from anchorhold.index_lock import index_lock
 from anchorhold.vault_config import VaultConfig
 from anchorhold.watch_lock import lock_path
+
+
+@pytest.fixture(autouse=True)
+def recall_logs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr(recall_log, "LOG_DIR", tmp_path / "logs")
+    monkeypatch.setattr(mcp_server, "_session_id", "")
+    return tmp_path / "logs"
+
+
+def _log_lines() -> list[dict]:
+    logs = list(recall_log.LOG_DIR.glob("recall-*.jsonl"))
+    if not logs:
+        return []
+    assert len(logs) == 1
+    return [json.loads(line) for line in logs[0].read_text(encoding="utf-8").splitlines()]
 
 
 @pytest.fixture
@@ -183,7 +199,6 @@ def recall_server(vault: Path, conn, config, embedder, tmp_path: Path, monkeypat
     monkeypatch.setattr(mcp_server, "_cfg", config)
     monkeypatch.setattr(mcp_server, "_embedder", embedder)
     monkeypatch.setattr(mcp_server, "_recall", None)
-    monkeypatch.setattr(recall_log, "LOG_DIR", tmp_path / "logs")
     return config
 
 
@@ -254,16 +269,16 @@ def _long_unrelated(monkeypatch, config, embedder):
 
 
 @pytest.mark.parametrize(
-    "setup, want_err",
+    "setup, want_err, want_outcomes",
     [
-        pytest.param(_no_match, "", id="no-match"),
-        pytest.param(_disabled, "", id="recall-disabled"),
-        pytest.param(_not_ready, "", id="model-not-ready"),
-        pytest.param(_config_error, "recalling notes: reading config: config.toml: line 2\n", id="config-error"),
-        pytest.param(_search_raises, "recalling notes: RuntimeError\n", id="search-raises"),
+        pytest.param(_no_match, "", ["nothing"], id="no-match"),
+        pytest.param(_disabled, "", ["disabled"], id="recall-disabled"),
+        pytest.param(_not_ready, "", ["not_ready"], id="model-not-ready"),
+        pytest.param(_config_error, "recalling notes: reading config: config.toml: line 2\n", [], id="config-error"),
+        pytest.param(_search_raises, "recalling notes: RuntimeError\n", [], id="search-raises"),
     ],
 )
-def test_anchorhold_recall(recall_server, embedder, monkeypatch, capsys, setup, want_err: str):
+def test_anchorhold_recall(recall_server, embedder, monkeypatch, capsys, setup, want_err: str, want_outcomes):
     # given
     prompt = setup(monkeypatch, recall_server, embedder)
 
@@ -273,7 +288,7 @@ def test_anchorhold_recall(recall_server, embedder, monkeypatch, capsys, setup, 
     # then
     assert got == {}
     assert capsys.readouterr().err == want_err
-    assert not recall_log.LOG_DIR.exists()
+    assert [line["outcome"] for line in _log_lines()] == want_outcomes
 
 
 @pytest.mark.parametrize(
@@ -297,36 +312,37 @@ def test_anchorhold_recall_match(recall_server, notice: bool, agents: bool):
     assert reply["hookEventName"] == "UserPromptSubmit"
     assert "[personal:tomatoes.md > Tomatoes]\nprune tomato plants" in reply["additionalContext"]
     assert got.get("systemMessage") == ("anchorhold: added tomatoes.md > Tomatoes" if notice else None)
-    logs = list(recall_log.LOG_DIR.glob("recall-*.jsonl"))
-    assert len(logs) == 1
-    lines = [json.loads(line) for line in logs[0].read_text(encoding="utf-8").splitlines()]
-    assert [(line["session_id"], line["path"], line["heading"], line["agent"], line["search"]) for line in lines] == [
-        ("session-1", "tomatoes.md", "Tomatoes", None, "prompt")
-    ]
-    assert "tomato plants" not in logs[0].read_text(encoding="utf-8")
+    lines = _log_lines()
+    assert [(line["session_id"], line["agent"], line["outcome"]) for line in lines] == [("session-1", None, "added")]
+    added = [c for c in lines[0]["candidates"] if c["outcome"] == "added"]
+    assert [(c["path"], c["heading"], c["search"]) for c in added] == [("tomatoes.md", "Tomatoes", "prompt")]
+    assert "tomato plants" not in json.dumps(lines)
 
 
 @pytest.mark.parametrize(
-    "setup, description, want_err",
+    "setup, description, want_err, want_outcomes",
     [
-        pytest.param(_no_match, "Tomato care", "", id="no-match"),
-        pytest.param(_disabled, "Tomato care", "", id="recall-disabled"),
-        pytest.param(_agents_disabled, "Tomato care", "", id="agents-disabled"),
-        pytest.param(_not_ready, "Tomato care", "", id="model-not-ready"),
-        pytest.param(_no_prompt, "Tomato care", "", id="no-prompt"),
-        pytest.param(_empty_prompt, "Tomato care", "", id="empty-prompt"),
-        pytest.param(_number_prompt, "Tomato care", "", id="prompt-not-text"),
-        pytest.param(_long_unrelated, "Find HTTP retry logic", "", id="long-unrelated-task"),
+        pytest.param(_no_match, "Tomato care", "", ["nothing"], id="no-match"),
+        pytest.param(_disabled, "Tomato care", "", ["disabled"], id="recall-disabled"),
+        pytest.param(_agents_disabled, "Tomato care", "", ["disabled"], id="agents-disabled"),
+        pytest.param(_not_ready, "Tomato care", "", ["not_ready"], id="model-not-ready"),
+        pytest.param(_no_prompt, "Tomato care", "", [], id="no-prompt"),
+        pytest.param(_empty_prompt, "Tomato care", "", [], id="empty-prompt"),
+        pytest.param(_number_prompt, "Tomato care", "", [], id="prompt-not-text"),
+        pytest.param(_long_unrelated, "Find HTTP retry logic", "", ["nothing"], id="long-unrelated-task"),
         pytest.param(
             _config_error,
             "Tomato care",
             "recalling notes: reading config: config.toml: line 2\n",
+            [],
             id="config-error",
         ),
-        pytest.param(_search_raises, "Tomato care", "recalling notes: RuntimeError\n", id="search-raises"),
+        pytest.param(_search_raises, "Tomato care", "recalling notes: RuntimeError\n", [], id="search-raises"),
     ],
 )
-def test_anchorhold_recall_agent(recall_server, embedder, monkeypatch, capsys, setup, description: str, want_err: str):
+def test_anchorhold_recall_agent(
+    recall_server, embedder, monkeypatch, capsys, setup, description: str, want_err: str, want_outcomes: list[str]
+):
     # given
     prompt = setup(monkeypatch, recall_server, embedder)
     tool_input = {"description": description, "subagent_type": "Explore"}
@@ -339,7 +355,7 @@ def test_anchorhold_recall_agent(recall_server, embedder, monkeypatch, capsys, s
     # then
     assert got == {}
     assert capsys.readouterr().err == want_err
-    assert not recall_log.LOG_DIR.exists()
+    assert [(line["agent"], line["outcome"]) for line in _log_lines()] == [("Explore", o) for o in want_outcomes]
 
 
 @pytest.mark.parametrize(
@@ -394,11 +410,12 @@ def test_anchorhold_recall_agent_match(
     assert "[personal:tomatoes.md > Tomatoes]" in updated["prompt"]
     want_notice = f"anchorhold: added to agent ({want_agent}) tomatoes.md > Tomatoes"
     assert got.get("systemMessage") == (want_notice if notice else None)
-    logs = list(recall_log.LOG_DIR.glob("recall-*.jsonl"))
-    lines = [json.loads(line) for line in logs[0].read_text(encoding="utf-8").splitlines()]
-    assert [(line["session_id"], line["path"], line["agent"], line["search"]) for line in lines] == [
-        ("session-1", "tomatoes.md", want_agent, want_search)
+    lines = _log_lines()
+    assert [(line["session_id"], line["agent"], line["outcome"]) for line in lines] == [
+        ("session-1", want_agent, "added")
     ]
+    added = [c for c in lines[0]["candidates"] if c["outcome"] == "added"]
+    assert [(c["path"], c["search"]) for c in added] == [("tomatoes.md", want_search)]
 
 
 def _reset(session_id: str = "session-1") -> dict:
@@ -432,6 +449,145 @@ def test_anchorhold_recall_reset_before_recall(monkeypatch: pytest.MonkeyPatch):
 
     # then
     assert got == {}
+
+
+@pytest.mark.parametrize(
+    "setup, want",
+    [
+        pytest.param(lambda m, c, e: PROMPT, "added", id="added"),
+        pytest.param(_no_match, "nothing", id="nothing"),
+        pytest.param(lambda m, c, e: "tomatoes please", "short", id="short"),
+        pytest.param(_not_ready, "not_ready", id="not-ready"),
+    ],
+)
+def test_anchorhold_recall_logs_every_call(recall_server, embedder, monkeypatch, setup, want: str):
+    # given
+    prompt = setup(monkeypatch, recall_server, embedder)
+
+    # when
+    _recall(prompt)
+
+    # then
+    lines = _log_lines()
+    assert len(lines) == 1
+    line = lines[0]
+    assert (line["kind"], line["session_id"], line["outcome"]) == ("recall", "session-1", want)
+    assert isinstance(line["ms"], int)
+    assert line["settings"] == {
+        "min_similarity": 0.3,
+        "model": "sentence-transformers/all-MiniLM-L6-v2",
+        "version": __version__,
+        "vaults": ["personal"],
+    }
+    assert prompt not in json.dumps(line)
+
+
+def _hook_recall(session_id: str) -> None:
+    _recall("ok", session_id=session_id)
+
+
+def _hook_agent(session_id: str) -> None:
+    _recall_agent({"prompt": "ok"}, session_id=session_id)
+
+
+def _hook_reset(session_id: str) -> None:
+    _reset(session_id)
+
+
+HOOKS = [
+    pytest.param([_hook_recall], "session-7", id="after-recall-hook"),
+    pytest.param([_hook_agent], "session-7", id="after-agent-hook"),
+    pytest.param([_hook_reset], "session-7", id="after-reset-hook"),
+    pytest.param([_hook_recall, _hook_reset], "session-8", id="last-hook-wins"),
+    pytest.param([], "", id="before-any-hook"),
+]
+
+
+@pytest.mark.parametrize("hooks, want", HOOKS)
+def test_anchorhold_search_logs_session(recall_server, hooks: list, want: str):
+    # given
+    for i, hook in enumerate(hooks):
+        hook(f"session-{7 + i}")
+
+    # when
+    got = json.loads(mcp_server.anchorhold_search("tomato plants", mode="keyword"))
+
+    # then
+    line = _log_lines()[-1]
+    assert line["kind"] == "search"
+    assert (line["session_id"], line["query"], line["mode"], line["vault"]) == (want, "tomato plants", "keyword", None)
+    assert line["results"] == [{"vault": r["vault"], "path": r["path"], "heading": r["heading"]} for r in got]
+    assert {"vault": "personal", "path": "tomatoes.md", "heading": "Tomatoes"} in line["results"]
+
+
+def test_anchorhold_search_logs_no_results(recall_server):
+    # given
+    query = "zebra xylophone"
+
+    # when
+    got = mcp_server.anchorhold_search(query, mode="keyword")
+
+    # then
+    line = _log_lines()[-1]
+    assert got == "no results"
+    assert (line["kind"], line["query"], line["results"]) == ("search", query, [])
+
+
+@pytest.mark.parametrize("hooks, want", HOOKS)
+def test_anchorhold_get_note_logs_session(recall_server, hooks: list, want: str):
+    # given
+    for i, hook in enumerate(hooks):
+        hook(f"session-{7 + i}")
+
+    # when
+    got = mcp_server.anchorhold_get_note("tomatoes.md", heading="Tomatoes")
+
+    # then
+    line = _log_lines()[-1]
+    assert got.startswith("# Tomatoes  (personal:tomatoes.md)")
+    assert datetime.fromisoformat(line.pop("time")).tzinfo is not None
+    assert line == {
+        "kind": "get_note",
+        "session_id": want,
+        "vault": "personal",
+        "path": "tomatoes.md",
+        "heading": "Tomatoes",
+        "part": 1,
+    }
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        pytest.param(lambda: mcp_server.anchorhold_search("tomato", vault="work"), id="search-unknown-vault"),
+        pytest.param(lambda: mcp_server.anchorhold_get_note("missing.md"), id="get-note-missing"),
+    ],
+)
+def test_failed_tools_not_logged(recall_server, call):
+    # when
+    call()
+
+    # then
+    assert _log_lines() == []
+
+
+@pytest.mark.parametrize(
+    "call, want",
+    [
+        pytest.param(lambda: mcp_server.anchorhold_get_note("tomatoes.md"), "# Tomatoes  (personal:", id="get-note"),
+        pytest.param(lambda: mcp_server.anchorhold_search("tomato plants", mode="keyword"), "[", id="search"),
+    ],
+)
+def test_log_failure_keeps_reply(recall_server, recall_logs: Path, capsys, call, want: str):
+    # given
+    recall_logs.write_text("", encoding="utf-8", newline="")
+
+    # when
+    got = call()
+
+    # then
+    assert got.startswith(want)
+    assert capsys.readouterr().err.startswith("writing recall log:")
 
 
 def test_main_prunes_recall_logs(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):

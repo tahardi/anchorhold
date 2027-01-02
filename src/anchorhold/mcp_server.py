@@ -8,17 +8,18 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 
 from mcp.server.fastmcp import FastMCP
 
+from . import __version__, recall_log
 from . import config as config_mod
 from . import db as db_mod
-from . import recall_log
-from .embedder import Embedder
+from .embedder import MODEL_NAME, Embedder
 from .index_lock import IndexBusyError
 from .note_parts import leading_line, section_list, split_parts
 from .reader import ReadError, locate, read_note
-from .recall import Found, Recall
+from .recall import Attempt, Found, Recall, query_words
 from .recall_query import first_sentence
 from .watch_lock import is_watching
 from .watcher import Watcher
@@ -62,6 +63,7 @@ _conn = None
 _embedder = Embedder()
 _recall: Recall | None = None
 _watcher: Watcher | None = None
+_session_id = ""
 READY_SECONDS = 4.0
 OPEN_ERRORS = (config_mod.ConfigError, db_mod.RebuildError)
 
@@ -106,6 +108,13 @@ def anchorhold_search(
         tags=tags or [],
         vaults=[vault] if vault else None,
         embedder=_embedder,
+    )
+    recall_log.write_search(
+        _session_id,
+        query,
+        mode,
+        vault,
+        [{"vault": r.vault, "path": r.path, "heading": r.heading_path} for r in results],
     )
     if not results:
         if db_mod.get_meta(conn, "last_index_at") is None:
@@ -167,6 +176,7 @@ def anchorhold_get_note(
         if part > 1 and leading_line(text):
             header += f"\nabove the first heading: {leading_line(text)}"
 
+    recall_log.write_get_note(_session_id, row["vault"], row["path"], heading, part)
     return f"{header}\n{parts[part - 1]}"
 
 
@@ -223,6 +233,7 @@ def anchorhold_status() -> str:
 @mcp.tool(structured_output=False)
 def anchorhold_recall(prompt: str, session_id: str = "") -> str:
     """Called by the anchorhold plugin's prompt hook, not by Claude. Do not call this tool."""
+    _remember(session_id)
     got = _find(prompt, session_id)
     if got is None:
         return "{}"
@@ -238,6 +249,7 @@ def anchorhold_recall(prompt: str, session_id: str = "") -> str:
 @mcp.tool(structured_output=False)
 def anchorhold_recall_agent(tool_input: dict, session_id: str = "") -> str:
     """Called by the anchorhold plugin's agent hook, not by Claude. Do not call this tool."""
+    _remember(session_id)
     prompt = tool_input.get("prompt")
     if not isinstance(prompt, str) or not prompt:
         return "{}"
@@ -270,30 +282,45 @@ def _find(
     extra: tuple[tuple[str, str], ...] = (),
 ) -> tuple[config_mod.Config, Found] | None:
     global _recall
+    start = time.perf_counter()
     try:
         cfg, conn = _open()
         if not cfg.recall_enabled or (agent is not None and not cfg.recall_agents):
-            return None
-        if not _embedder.ready_within(READY_SECONDS):
-            return None
-        if _recall is None:
-            _recall = Recall(cfg, _embedder)
-        found = _recall.find(conn, prompt, session_id, agent=agent, extra=extra)
+            attempt = Attempt("disabled", None, [], query_words(prompt))
+        elif not _embedder.ready_within(READY_SECONDS):
+            attempt = Attempt("not_ready", None, [], query_words(prompt))
+        else:
+            if _recall is None:
+                _recall = Recall(cfg, _embedder)
+            attempt = _recall.find(conn, prompt, session_id, agent=agent, extra=extra)
     except OPEN_ERRORS as e:
         print(f"recalling notes: {e}", file=sys.stderr)
         return None
     except Exception as e:
         print(f"recalling notes: {type(e).__name__}", file=sys.stderr)
         return None
-    if found is None:
+    settings = {
+        "min_similarity": cfg.min_similarity,
+        "model": MODEL_NAME,
+        "version": __version__,
+        "vaults": [v.name for v in cfg.vaults if v.recall],
+    }
+    ms = round((time.perf_counter() - start) * 1000)
+    recall_log.write_recall(session_id, attempt, settings, ms, agent=agent)
+    if attempt.found is None:
         return None
-    recall_log.write(session_id, found.hits, agent=agent)
-    return cfg, found
+    return cfg, attempt.found
+
+
+def _remember(session_id: str) -> None:
+    global _session_id
+    _session_id = session_id
 
 
 @mcp.tool(structured_output=False)
 def anchorhold_recall_reset(session_id: str = "") -> str:
     """Called by the anchorhold plugin's session hook, not by Claude. Do not call this tool."""
+    _remember(session_id)
     if _recall is not None:
         _recall.reset(session_id)
     return "{}"

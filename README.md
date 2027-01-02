@@ -167,10 +167,25 @@ Settings, under `recall` in `config.yaml`:
 
 [docs/recall-threshold.md](docs/recall-threshold.md) explains how the default was chosen.
 
-Each added section is logged, one JSON line each, to
-`~/.local/state/anchorhold/recall-YYYY-MM-DD.jsonl`, with the fields `time`, `session_id`, `vault`,
-`path`, `heading`, `similarity`, `agent`, and `search`, which says what was matched: `prompt`,
-`description`, or `first_sentence`. Logs older than 30 days are deleted when the server starts.
+Anchorhold logs to `~/.local/state/anchorhold/recall-YYYY-MM-DD.jsonl`, one JSON line per event. Every line
+has `kind`, `time`, and `session_id`. There are three kinds:
+
+- `recall`: one line for every automatic-read call, including calls that added nothing. It has `agent` (null
+  for a typed prompt), `outcome` (`added`, `nothing`, `short`, `not_ready`, or `disabled`), `query_words`
+  (words in the prompt query, 0 when it was too short), `ms` (time the call took), `settings`
+  (`min_similarity`, `model`, `version`, and the `vaults` with recall on), and `candidates`: the top 10
+  sections by similarity, each with `vault`, `path`, `heading`, `similarity`, `search` (what was matched:
+  `prompt`, `description`, or `first_sentence`), and `outcome` (`added`, `below_cutoff`, `seen` when it was
+  added earlier in the session, or `over_limit` when three better sections were added). `added_chars` is the
+  length of the added text, and `cut` has one entry per added section, true when it was shortened.
+- `search`: one line for every `anchorhold_search` call, with `query`, `mode`, `vault`, and `results` (the
+  `vault`, `path`, and `heading` of each hit).
+- `get_note`: one line for every note read with `anchorhold_get_note`, with `vault`, `path`, `heading`, and
+  `part`.
+
+No prompt text is logged; `time` and `session_id` find the prompt in Claude Code's own session files. Search
+queries are logged because Claude writes them. Searches and note reads carry the session id of the last hook
+call the server received. Logs older than 30 days are deleted when the server starts.
 
 ## Usage
 

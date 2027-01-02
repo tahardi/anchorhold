@@ -402,6 +402,8 @@ Never commit that folder: it holds copies of your notes and your prompts.
 uv run anchorhold eval freeze
 uv run anchorhold eval collect --since 2026-12-01 --until 2026-12-28 --prompts 300
 uv run anchorhold eval pool
+uv run anchorhold eval suggest
+uv run anchorhold eval grade
 uv run anchorhold eval split
 ```
 
@@ -414,6 +416,16 @@ uv run anchorhold eval split
   file changed in the last 6 hours, since it may still be open; a later run picks it up.
 - `pool` lists up to 12 candidate sections for each new prompt: the 8 closest by similarity, the 4
   best by keyword, and any section the session searched for or opened by hand.
+- `suggest` asks Claude (Sonnet, through `claude -p` on your Claude Code login) for a grade for each
+  pair that has none yet, 5 prompts per call (`--batch N`), and prints the cost so far after each
+  call. The call loads no settings, plugins, tools, or MCP servers and saves no session file.
+  Answers are saved as they arrive, so a rerun only asks about pairs still missing.
+- `grade` shows each ungraded pair with its prompt, the two prompts before it, the section, and
+  Claude's suggestion. Enter accepts it, `1` to `4` pick essential, useful, neutral, or distracting,
+  `u` goes back one pair, and `q` quits. For a helpful section whose excerpt is cut, it also asks
+  whether the excerpt holds the needed fact. Each answer is saved at once, and the next run starts
+  at the first ungraded pair.
+- After `split`, `suggest` and `grade` still work, but only on sections a test run added.
 - `split` refuses until every pair is graded, then freezes the grades and splits the sessions one
   third to tune and two thirds to score.
 
@@ -425,5 +437,8 @@ Files in the folder, one JSON object per line:
   `heading`.
 - `pool.jsonl`: `prompt_id`, `vault`, `path`, `heading`, `text`, `from` (`similarity`, `keyword`,
   `both`, `miss` or `run`), `excerpt_chars`.
-- `grades.jsonl`, written by the grading tool; `grades.frozen`; and `split.json`
-  (`{"seed", "tune", "score"}`).
+- `suggestions.jsonl`: `prompt_id`, `vault`, `path`, `heading`, `grade`, `excerpt_enough`.
+  `suggest` also fills in a missing `kind` in `prompts.jsonl`.
+- `grades.jsonl`: the same fields as `suggestions.jsonl` plus `graded_at`; a pair graded twice
+  keeps its last line.
+- `grades.frozen` and `split.json` (`{"seed", "tune", "score"}`), written by `split`.

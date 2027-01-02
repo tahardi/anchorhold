@@ -80,3 +80,17 @@ def frozen_config(folder: Path) -> Config:
 def check_open(folder: Path, doing: str) -> None:
     if (folder / "grades.frozen").exists():
         raise EvalError(f"{doing}: grades are frozen")
+
+
+def pair_label(pair: dict) -> str:
+    where = f"{pair['vault']}:{pair['path']}"
+    return f"{where} > {pair['heading']}" if pair["heading"] else where
+
+
+def prompts_before(prompts: list[dict], prompt: dict, count: int = 2) -> list[dict]:
+    earlier = [p for p in prompts if p["session_id"] == prompt["session_id"] and p["turn"] < prompt["turn"]]
+    return sorted(earlier, key=lambda p: p["turn"])[-count:]
+
+
+def quote(text: str) -> str:
+    return "\n".join(f"> {line}" for line in text.splitlines() or [""])

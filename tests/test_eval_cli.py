@@ -6,7 +6,17 @@ from pathlib import Path
 
 import pytest
 
-from anchorhold import cli, eval_cli, eval_data, eval_freeze, eval_pool, eval_sessions, eval_split
+from anchorhold import (
+    cli,
+    eval_cli,
+    eval_data,
+    eval_freeze,
+    eval_grade,
+    eval_pool,
+    eval_sessions,
+    eval_split,
+    eval_suggest,
+)
 from anchorhold import config as config_mod
 from anchorhold.config import Config
 from anchorhold.eval_data import EvalError
@@ -46,6 +56,25 @@ def _fake_split(calls: list):
         return {"seed": seed, "tune": ["a"] * 9, "score": ["b"] * 19}
 
     return split
+
+
+def _fake_suggest(calls: list):
+    def suggest(folder: Path, batch: int) -> tuple[int, int, float]:
+        calls.append({"folder": folder, "batch": batch})
+        return (60, 2950, 4.5) if batch == 7 else (0, 0, 0.0)
+
+    return suggest
+
+
+def _fake_grade(calls: list):
+    def grade_pairs(folder: Path) -> int:
+        calls.append({"folder": folder})
+        pair = {"prompt_id": "s1:0", "vault": "personal", "path": "garden.md", "from": "both"}
+        eval_data.append_jsonl(folder / "pool.jsonl", [{**pair, "heading": h} for h in ("Herbs", "Soil", "Lake")])
+        eval_data.append_jsonl(folder / "grades.jsonl", [{**pair, "heading": "Herbs", "grade": "useful"}])
+        return 120
+
+    return grade_pairs
 
 
 @pytest.mark.parametrize(
@@ -103,6 +132,33 @@ def _fake_split(calls: list):
             "tune 9 sessions, score 19 sessions\n",
             {"seed": 5},
             id="split",
+        ),
+        pytest.param(
+            "suggest",
+            (eval_suggest, "suggest"),
+            _fake_suggest,
+            ["--batch", "7"],
+            "suggested 2,950 pairs in 60 calls, $4.50\n",
+            {"batch": 7},
+            id="suggest",
+        ),
+        pytest.param(
+            "suggest",
+            (eval_suggest, "suggest"),
+            _fake_suggest,
+            [],
+            "nothing to suggest\n",
+            {"batch": 5},
+            id="suggest-nothing",
+        ),
+        pytest.param(
+            "grade",
+            (eval_grade, "grade_pairs"),
+            _fake_grade,
+            [],
+            "graded 120 pairs; 2 left\n",
+            {},
+            id="grade",
         ),
     ],
 )

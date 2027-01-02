@@ -26,6 +26,8 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
         "freeze": "copy the configured vaults and index the copy",
         "collect": "collect whole sessions of prompts from Claude Code's session files",
         "pool": "list candidate sections for each collected prompt",
+        "suggest": "ask Claude to suggest a grade for every pair",
+        "grade": "grade each pair in the terminal, starting from Claude's suggestion",
         "split": "freeze the grades and split sessions into tune and score",
         "run": "replay the graded prompts through automatic read and score it",
     }
@@ -38,6 +40,7 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     collect.add_argument("--prompts", type=int, default=300, help="collect until the folder holds this many")
     collect.add_argument("--seed", type=int, default=0, help="shuffle seed; the same seed picks the same sessions")
     collect.add_argument("--projects", type=_path, default=PROJECTS, help=f"session folder (default: {PROJECTS})")
+    parsers["suggest"].add_argument("--batch", type=int, default=5, help="prompts per Claude call")
     parsers["split"].add_argument("--seed", type=int, default=0, help="shuffle seed for the split")
     run_parser = parsers["run"]
     run_parser.add_argument("--name", required=True, help="name of the run; saved as results/NAME.json")
@@ -84,6 +87,16 @@ def run(args: argparse.Namespace) -> int:
 
         prompts, pairs = eval_pool.build_pool(folder)
         print(f"pooled {prompts:,} prompts, {pairs:,} pairs")
+    elif args.eval_command == "suggest":
+        from . import eval_suggest
+
+        calls, pairs, cost = eval_suggest.suggest(folder, batch=args.batch)
+        print(f"suggested {pairs:,} pairs in {calls:,} calls, ${cost:.2f}" if calls else "nothing to suggest")
+    elif args.eval_command == "grade":
+        from . import eval_grade
+
+        count = eval_grade.grade_pairs(folder)
+        print(f"graded {count:,} pairs; {eval_grade.remaining(folder):,} left")
     elif args.eval_command == "run":
         return run_version(args)
     else:

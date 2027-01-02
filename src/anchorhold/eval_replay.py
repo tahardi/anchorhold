@@ -50,6 +50,7 @@ def _replay_prompt(conn: Connection, config: Config, recall: Recall, prompt: dic
         "turn": prompt["turn"],
         "kind": prompt["kind"],
         "cwd": prompt.get("cwd"),
+        "after_compact": bool(prompt.get("after_compact")),
         "outcome": attempt.outcome,
         "ms": ms,
         "chars": sum(entry["chars"] for entry in added),

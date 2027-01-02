@@ -6,6 +6,8 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
+import time
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -41,9 +43,15 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     run_parser.add_argument("--name", required=True, help="name of the run; saved as results/NAME.json")
     run_parser.add_argument("--settings", type=_path, help="YAML file of recall settings that override the frozen ones")
     run_parser.add_argument("--set", choices=("tune", "score"), default="score", help="sessions to replay")
+    limits = eval_sub.add_parser("limits", help="check automatic read's hard limits on public test notes")
+    limits.add_argument("--settings", type=_path, help="YAML file of recall settings to check")
+    limits.add_argument("--filler", type=int, default=6000, help="made-up sections to index (default: 6000)")
+    limits.add_argument("--rounds", type=int, default=3, help="times to replay the prompts (default: 3)")
 
 
 def run(args: argparse.Namespace) -> int:
+    if args.eval_command == "limits":
+        return check_limits(args)
     folder = args.folder or DEFAULT_FOLDER
     if not folder.is_dir():
         folder.mkdir(mode=0o700, parents=True)
@@ -87,7 +95,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def run_version(args: argparse.Namespace, embedder: Embedder | None = None) -> int:
-    from . import config_file, db, eval_pool, eval_replay, eval_score, eval_version
+    from . import config_file, db, eval_limits, eval_pool, eval_replay, eval_score, eval_version
     from .eval_data import set_sessions
     from .recall import Hit
 
@@ -142,6 +150,7 @@ def run_version(args: argparse.Namespace, embedder: Embedder | None = None) -> i
         "metrics": metrics,
         "magnets": magnets,
         "ungraded": missing,
+        "limits": eval_limits.check_rows(rows, cfg, first_ms),
     }
     path = folder / "results" / f"{args.name}.json"
     path.parent.mkdir(exist_ok=True)
@@ -169,7 +178,62 @@ def _print_run(result: dict, sessions: int, path: Path) -> None:
     print(f"ungraded: {len(result['ungraded'])}")
     for row in result["ungraded"]:
         print(f"  {row['prompt_id']} {_label(row)}")
+    _print_limits(result["limits"])
     print(f"saved: {path}")
+
+
+def check_limits(args: argparse.Namespace, embedder: Embedder | None = None) -> int:
+    from . import eval_limits, eval_public, eval_replay, eval_version
+
+    settings = eval_version.read_settings(args.settings) if args.settings else {}
+    prompts = [
+        {"id": f"round-{r}:{t}", "session_id": f"round-{r}", "turn": t, "kind": "topic_question", "prompt": text}
+        for r in range(args.rounds)
+        for t, text in enumerate(eval_public.public_prompts())
+    ]
+    embedder = embedder or Embedder()
+    with tempfile.TemporaryDirectory() as work:
+        start = time.perf_counter()
+        cfg, conn = eval_public.build_public(Path(work), settings, embedder, filler=args.filler, limits=True)
+        try:
+            sections = conn.execute("SELECT count(*) FROM chunks").fetchone()[0]
+            print(f"indexed {sections:,} sections in {time.perf_counter() - start:.1f} s", flush=True)
+            rows, first_ms = eval_replay.replay(conn, cfg, embedder, prompts)
+            limits = eval_limits.check_rows(rows, cfg, first_ms)
+            limits["freshness"] = eval_limits.check_freshness(cfg, conn, embedder, "public")
+        finally:
+            conn.close()
+    _print_limits(limits)
+    return 0 if eval_limits.passed(limits) else 1
+
+
+def _print_limits(limits: dict) -> None:
+    from .eval_limits import MAX_SECTIONS, MAX_TOKENS, SPEED_MAX_MS, SPEED_P95_MS
+
+    def verdict(key: str) -> str:
+        return "pass" if limits[key]["pass"] else "FAIL"
+
+    speed, tokens = limits["speed"], limits["tokens"]
+    print(
+        f"speed {verdict('speed')}: p95 {speed['p95_ms']} ms (limit {SPEED_P95_MS}), worst {speed['max_ms']} ms "
+        f"(limit {SPEED_MAX_MS}) over {speed['calls']} calls; first call {speed['first_ms']} ms"
+    )
+    print(
+        f"tokens {verdict('tokens')}: at most {tokens['max_sections']} sections (limit {MAX_SECTIONS}) and "
+        f"{tokens['max_tokens']} tokens (limit {MAX_TOKENS}) per prompt; {len(tokens['over'])} prompts over"
+    )
+    print(f"recall off {verdict('recall_off')}: {len(limits['recall_off']['added'])} sections from recall-off vaults")
+    xena = limits["xena_vm"]
+    print(f"xena-vm {verdict('xena_vm')}: {len(xena['missing'])} of {xena['checked']} tagged sections hide the tag")
+    print(f"repeats {verdict('repeats')}: {len(limits['repeats']['repeated'])} sections added twice in a session")
+    for key, found in (("recall_off", "added"), ("xena_vm", "missing"), ("repeats", "repeated")):
+        for row in limits[key][found]:
+            print(f"  {row['prompt_id']} {_label(row)}")
+    if "freshness" in limits:
+        fresh = limits["freshness"]
+        edited = f"after {fresh['edited_s']} s" if fresh["edited_s"] is not None else "never"
+        saved = "found" if fresh["saved"] else "not found"
+        print(f"freshness {verdict('freshness')}: saved note {saved} on the next prompt; edited note found {edited}")
 
 
 def _label(row: dict) -> str:

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from anchorhold import cli, eval_cli, eval_data, eval_freeze, eval_pool, eval_sessions, eval_split
+from anchorhold import cli, eval_cli, eval_data, eval_freeze, eval_limits, eval_pool, eval_sessions, eval_split
 from anchorhold import config as config_mod
 from anchorhold.config import Config
 from anchorhold.eval_data import EvalError
@@ -213,8 +213,11 @@ RESULT_KEYS = {
     "metrics",
     "magnets",
     "ungraded",
+    "limits",
 }
-PROMPT_KEYS = {"id", "session_id", "turn", "kind", "cwd", "outcome", "ms", "chars", "added"}
+PROMPT_KEYS = {"id", "session_id", "turn", "kind", "cwd", "after_compact", "outcome", "ms", "chars", "added"}
+LIMIT_KEYS = {"speed", "tokens", "recall_off", "xena_vm", "repeats"}
+LIMIT_LINES = ("speed", "tokens", "recall off", "xena-vm", "repeats")
 ADDED_KEYS = {"vault", "path", "heading", "similarity", "text", "chars", "cut", "tags", "tags_shown"}
 
 
@@ -241,6 +244,8 @@ def test_run(eval_folder: Path, embedder, monkeypatch: pytest.MonkeyPatch, capsy
     assert result["model"] == embedder.model_name
     assert all(set(row) == PROMPT_KEYS for row in result["prompts"])
     assert all(set(a) == ADDED_KEYS for row in result["prompts"] for a in row["added"])
+    assert set(result["limits"]) == LIMIT_KEYS
+    assert all(any(line.startswith(name) for line in out.splitlines()) for name in LIMIT_LINES)
     pool = eval_data.read_jsonl(eval_folder / "pool.jsonl")
     assert [(row["prompt_id"], row["path"], row["from"]) for row in pool] == [("s2:1", "vm-release.md", "run")]
     assert "name" not in pool[0] and pool[0]["excerpt_chars"] > 0
@@ -315,3 +320,35 @@ def test_run_errors(
     assert code == 2
     assert message in capsys.readouterr().err
     assert not (eval_folder / "results").exists()
+
+
+@pytest.mark.parametrize(
+    "max_ms, want_code, want_speed",
+    [
+        pytest.param(3000, 0, "speed pass", id="pass"),
+        pytest.param(0, 1, "speed FAIL", id="slow"),
+    ],
+)
+def test_limits(
+    embedder,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    max_ms: int,
+    want_code: int,
+    want_speed: str,
+):
+    # given
+    monkeypatch.setattr(eval_cli, "Embedder", lambda: embedder)
+    monkeypatch.setattr(eval_limits, "SPEED_MAX_MS", max_ms)
+
+    # when
+    code = cli.main(["eval", "limits", "--filler", "20", "--rounds", "1"])
+
+    # then
+    out = capsys.readouterr().out
+    assert code == want_code, out
+    lines = out.splitlines()
+    assert lines[0].startswith("indexed ")
+    for name in (*LIMIT_LINES, "freshness"):
+        assert any(line.startswith(name) for line in lines), name
+    assert any(line.startswith(want_speed) for line in lines)

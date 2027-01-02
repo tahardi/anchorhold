@@ -208,7 +208,7 @@ def check_limits(args: argparse.Namespace, embedder: Embedder | None = None) -> 
 
 
 def _print_limits(limits: dict) -> None:
-    from .eval_limits import MAX_SECTIONS, MAX_TOKENS, SPEED_MAX_MS, SPEED_P95_MS
+    from .eval_limits import FRESH_WAIT_S, MAX_SECTIONS, MAX_TOKENS, SPEED_MAX_MS, SPEED_P95_MS
 
     def verdict(key: str) -> str:
         return "pass" if limits[key]["pass"] else "FAIL"
@@ -232,7 +232,11 @@ def _print_limits(limits: dict) -> None:
     if "freshness" in limits:
         fresh = limits["freshness"]
         saved = "found" if fresh["saved"] else "not found"
-        written = f"found after {fresh['edited_s']} s" if fresh["edited_s"] is not None else "not found within 60 s"
+        written = (
+            f"found after {fresh['edited_s']} s"
+            if fresh["edited_s"] is not None
+            else f"not found within {FRESH_WAIT_S:g} s"
+        )
         print(
             f"freshness {verdict('freshness')}: saved note {saved} on the next prompt; note written on disk {written}"
         )

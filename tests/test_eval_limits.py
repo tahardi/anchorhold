@@ -124,14 +124,11 @@ def test_check_rows(rows: list[dict], failing: set[str]):
     assert limits["speed"]["first_ms"] == 2500.0
 
 
-class NeverWatching:
-    made: list[NeverWatching] = []
-
-    def __init__(self, config: Config, embedder) -> None:
+class _NeverWatching:
+    def __init__(self) -> None:
         self.watching = False
         self.runs = 0
         self.stopped = False
-        NeverWatching.made.append(self)
 
     def start(self) -> None:
         pass
@@ -141,17 +138,17 @@ class NeverWatching:
 
 
 @pytest.mark.parametrize(
-    "watcher, wait, want_edited",
+    "fake_watcher, wait, want_edited",
     [
-        pytest.param(None, 30.0, True, id="found"),
-        pytest.param(NeverWatching, 0.5, False, id="watcher-never-starts"),
+        pytest.param(False, 30.0, True, id="found"),
+        pytest.param(True, 0.5, False, id="watcher-never-starts"),
     ],
 )
 def test_check_freshness(
     tmp_path: Path,
     embedder,
     monkeypatch: pytest.MonkeyPatch,
-    watcher: type | None,
+    fake_watcher: bool,
     wait: float,
     want_edited: bool,
 ):
@@ -162,9 +159,9 @@ def test_check_freshness(
     config = Config(vaults=[VaultConfig("personal", root)], db=tmp_path / "index.db")
     conn = db_mod.connect(config.db)
     indexer.run(conn, config, embedder=embedder)
-    NeverWatching.made.clear()
-    if watcher is not None:
-        monkeypatch.setattr(eval_limits, "Watcher", watcher)
+    watcher = _NeverWatching()
+    if fake_watcher:
+        monkeypatch.setattr(eval_limits, "Watcher", lambda config, embedder: watcher)
 
     # when
     try:
@@ -182,4 +179,4 @@ def test_check_freshness(
     else:
         assert fresh["edited_s"] is None
         assert fresh["pass"] is False
-        assert [w.stopped for w in NeverWatching.made] == [True]
+        assert watcher.stopped is True

@@ -15,6 +15,7 @@ SPEED_MAX_MS = 3000
 MAX_SECTIONS = 3
 MAX_TOKENS = 600
 CHARS_PER_TOKEN = 4
+FRESH_WAIT_S = 60.0
 TIMED_OUTCOMES = ("added", "nothing")
 SAVED_NOTE = "fresh-saved.md"
 SAVED_TEXT = "# Lantern Kites\n\nfold paper lantern kites from rice paper and bamboo strips\n"
@@ -42,7 +43,9 @@ def passed(limits: dict) -> bool:
     return all(check["pass"] for check in limits.values())
 
 
-def check_freshness(config: Config, conn: Connection, embedder: Embedder, vault: str, wait: float = 60.0) -> dict:
+def check_freshness(
+    config: Config, conn: Connection, embedder: Embedder, vault: str, wait: float = FRESH_WAIT_S
+) -> dict:
     writer.write_note(config, SAVED_NOTE, SAVED_TEXT, mode="overwrite", vault=vault)
     indexer.run(conn, config, embedder=embedder)
     saved = _found(config, conn, embedder, vault, SAVED_NOTE, SAVED_PROMPT, "freshness-saved")

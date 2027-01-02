@@ -1,4 +1,4 @@
-"""CLI: index / search / get / status / config. Stdlib argparse to keep startup fast."""
+"""CLI: index / search / get / status / config / eval. Stdlib argparse to keep startup fast."""
 
 from __future__ import annotations
 
@@ -12,7 +12,9 @@ from typing import TextIO
 
 from . import config as config_mod
 from . import db as db_mod
+from . import eval_cli
 from .chunker import sections
+from .eval_data import EvalError
 from .index_lock import IndexBusyError
 from .reader import ReadError, locate, match_sections, read_note
 from .watch_lock import is_watching
@@ -80,13 +82,17 @@ def main(argv: list[str] | None = None) -> int:
     p_show.add_argument("--json", action="store_true")
     config_sub.add_parser("set", help="save settings from a JSON object on stdin")
 
+    eval_cli.add_parser(sub)
+
     args = parser.parse_args(argv)
 
     try:
         if args.command == "config":
             return _cmd_config(args)
+        if args.command == "eval":
+            return eval_cli.run(args)
         return _run(args)
-    except (config_mod.ConfigError, db_mod.RebuildError) as e:
+    except (config_mod.ConfigError, db_mod.RebuildError, EvalError) as e:
         print(e, file=sys.stderr)
         return 2
 

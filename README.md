@@ -374,3 +374,41 @@ uv run --frozen pytest -m slow
 Layout: the code is in `src/anchorhold/`, the tests in `tests/`, and the plugin in `plugin/`, listed
 by `.claude-plugin/marketplace.json`. Vectors are optional at runtime — if `sqlite-vec` can't load,
 everything except semantic search still works.
+
+### Measuring automatic read
+
+The `anchorhold eval` commands build a test set from real prompts, so changes to automatic read can
+be measured on real work. Everything they write goes in one folder outside the repo, by default
+`~/.local/share/anchorhold-eval/`; pass `--folder PATH` to any of them to use another. On Linux and
+macOS a new folder is created readable only by you, and a run warns when an existing folder is not.
+Never commit that folder: it holds copies of your notes and your prompts.
+
+```bash
+uv run anchorhold eval freeze
+uv run anchorhold eval collect --since 2026-12-01 --until 2026-12-28 --prompts 300
+uv run anchorhold eval pool
+uv run anchorhold eval split
+```
+
+- `freeze` copies each configured vault to `vaults/<name>/`, leaving out the `index.exclude`
+  folders, writes `config.yaml` pointing at the copy, and indexes it into `index.db`.
+- `collect` reads Claude Code's session files under `~/.claude/projects` (or `--projects DIR`) and
+  appends whole sessions, in a fixed random order (`--seed N`), until the folder holds at least
+  `--prompts` prompts. A later run with a larger `--prompts` adds sessions and keeps the earlier
+  rows, so collect again before Claude Code deletes old session files. It skips a session whose
+  file changed in the last 6 hours, since it may still be open; a later run picks it up.
+- `pool` lists up to 12 candidate sections for each new prompt: the 8 closest by similarity, the 4
+  best by keyword, and any section the session searched for or opened by hand.
+- `split` refuses until every pair is graded, then freezes the grades and splits the sessions one
+  third to tune and two thirds to score.
+
+Files in the folder, one JSON object per line:
+
+- `prompts.jsonl`: `id` (`<session_id>:<turn>`), `session_id`, `turn`, `kind`, `cwd`, `prompt`,
+  `agent`, `description`, `after_compact`.
+- `possible_misses.jsonl`: `session_id`, `turn`, `tool` (`search` or `get_note`), `vault`, `path`,
+  `heading`.
+- `pool.jsonl`: `prompt_id`, `vault`, `path`, `heading`, `text`, `from` (`similarity`, `keyword`,
+  `both`, `miss` or `run`), `excerpt_chars`.
+- `grades.jsonl`, written by the grading tool; `grades.frozen`; and `split.json`
+  (`{"seed", "tune", "score"}`).

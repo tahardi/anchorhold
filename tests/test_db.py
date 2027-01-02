@@ -321,3 +321,61 @@ def test_connect_waits_for_first_writer(tmp_path):
     # then
     assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     conn.close()
+
+
+def _chunk(seq: int, heading: str, text: str) -> dict:
+    return {
+        "seq": seq,
+        "heading_path": heading,
+        "level": 1,
+        "start_line": seq,
+        "end_line": seq,
+        "text": text,
+        "token_estimate": 2,
+        "note_title": "Garden",
+        "tags_text": "",
+    }
+
+
+@pytest.mark.parametrize(
+    "path, heading, want",
+    [
+        pytest.param("garden.md", "Garden > Herbs", ("first part", ["plants"]), id="found"),
+        pytest.param("garden.md", "Herbs", None, id="missing-heading"),
+        pytest.param("lake.md", "Garden > Herbs", None, id="missing-note"),
+    ],
+)
+def test_find_section(conn, path: str, heading: str, want: tuple[str, list[str]] | None) -> None:
+    # given
+    with conn:
+        note_id = db.upsert_note(
+            conn,
+            vault="personal",
+            path="garden.md",
+            title="Garden",
+            mtime=0.0,
+            size=0,
+            content_hash="g",
+            tags=["plants"],
+            aliases=[],
+            indexed_at=0.0,
+        )
+        db.replace_chunks(
+            conn,
+            note_id,
+            [
+                _chunk(2, "Garden > Herbs", "second part"),
+                _chunk(1, "Garden > Herbs", "first part"),
+                _chunk(0, "Garden", "top"),
+            ],
+        )
+
+    # when
+    row = db.find_section(conn, "personal", path, heading)
+
+    # then
+    if want is None:
+        assert row is None
+        return
+    assert (row["text"], json.loads(row["tags"])) == want
+    assert (row["vault"], row["path"], row["heading_path"]) == ("personal", "garden.md", "Garden > Herbs")

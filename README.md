@@ -458,3 +458,32 @@ Each run is saved as `results/<name>.json` in the eval folder, replacing any ear
 name. It records the git commit and whether the checkout had changes, the settings given and the
 settings in effect, the model, every prompt's outcome, time and added sections, and the scores. It
 holds note text and paths, so it stays in the private eval folder and is never committed.
+
+#### Hard limits
+
+Every run also checks automatic read's hard limits, saves each as pass or fail under `limits`, and
+prints one line per limit:
+
+- Speed: over the prompts that reached the model, the 95th percentile call takes at most 1,500 ms
+  and the slowest at most 3,000 ms. The plugin's hook gives up after 5 s. The first call, which
+  loads the model, is reported but not counted.
+- Tokens: at most 3 sections and 600 tokens (4 characters each) added to one prompt.
+- Recall off: nothing is added from a vault with `recall: false`.
+- xena-vm: every added section from a note tagged `xena-vm` shows its tags.
+- Repeats: no section is added twice in one session, except after the session is compacted.
+  Agents start fresh.
+
+`anchorhold eval limits` checks the same limits, plus freshness, without any private data. It
+copies the repo's public test vault into a temporary folder, adds a recall-off copy of it and
+6,000 made-up sections (`--filler N`), indexes them with the real model, and replays 31 public
+prompts as `--rounds` sessions (default 3). Freshness means a note saved through anchorhold is
+found on the next prompt, and a new note written on disk is found within 60 seconds while the
+index watches the vault. Its xena-vm check also fails when no tagged section was added, so a
+setup that stops reaching the tagged test note fails instead of passing with nothing checked.
+`--settings` takes the same file as `eval run`. It exits 0 only when every limit passes.
+
+It needs only a clone of the repo, so it runs the same on Windows:
+
+```bash
+uv run --frozen anchorhold eval limits
+```

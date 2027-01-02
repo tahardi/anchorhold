@@ -53,6 +53,18 @@ for line in "helpful-hit rate" "noise rate" "magnets:" "ungraded:" "saved: $TRY/
     if grep -qF "$line" <<<"$OUT"; then pass "prints $line"; else fail "prints $line" "not in output"; fi
 done
 
+for limit in "speed" "tokens" "recall off" "xena-vm" "repeats"; do
+    LINE="$(grep -E "^$limit (pass|FAIL):" <<<"$OUT")"
+    if [ -n "$LINE" ]; then pass "prints limit $LINE"; else fail "prints limit $limit" "no pass or FAIL line"; fi
+done
+KEYS="$(uv run python -c 'import json, sys; print(sorted(json.load(open(sys.argv[1], encoding="utf-8"))["limits"]))' \
+    "$TRY/results/try.json" 2>&1)"
+if [ "$KEYS" = "['recall_off', 'repeats', 'speed', 'tokens', 'xena_vm']" ]; then
+    pass "result saves five limits"
+else
+    fail "result saves five limits" "got $KEYS"
+fi
+
 WANT="$(git rev-parse HEAD)"
 GOT="$(uv run python -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["commit"])' \
     "$TRY/results/try.json" 2>&1)"

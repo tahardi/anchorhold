@@ -7,7 +7,17 @@ from pathlib import Path
 
 import pytest
 
-from anchorhold import cli, eval_cli, eval_data, eval_freeze, eval_pool, eval_sessions, eval_split
+from anchorhold import (
+    cli,
+    eval_cli,
+    eval_data,
+    eval_freeze,
+    eval_limits,
+    eval_pool,
+    eval_public,
+    eval_sessions,
+    eval_split,
+)
 from anchorhold import config as config_mod
 from anchorhold.config import Config
 from anchorhold.eval_data import EvalError
@@ -213,8 +223,11 @@ RESULT_KEYS = {
     "metrics",
     "magnets",
     "ungraded",
+    "limits",
 }
-PROMPT_KEYS = {"id", "session_id", "turn", "kind", "cwd", "outcome", "ms", "chars", "added"}
+PROMPT_KEYS = {"id", "session_id", "turn", "kind", "cwd", "after_compact", "outcome", "ms", "chars", "added"}
+LIMIT_KEYS = {"speed", "tokens", "recall_off", "xena_vm", "repeats"}
+LIMIT_LINES = ("speed", "tokens", "recall off", "xena-vm", "repeats")
 ADDED_KEYS = {"vault", "path", "heading", "similarity", "text", "chars", "cut", "tags", "tags_shown"}
 
 
@@ -241,6 +254,8 @@ def test_run(eval_folder: Path, embedder, monkeypatch: pytest.MonkeyPatch, capsy
     assert result["model"] == embedder.model_name
     assert all(set(row) == PROMPT_KEYS for row in result["prompts"])
     assert all(set(a) == ADDED_KEYS for row in result["prompts"] for a in row["added"])
+    assert set(result["limits"]) == LIMIT_KEYS
+    assert all(any(line.startswith(name) for line in out.splitlines()) for name in LIMIT_LINES)
     pool = eval_data.read_jsonl(eval_folder / "pool.jsonl")
     assert [(row["prompt_id"], row["path"], row["from"]) for row in pool] == [("s2:1", "vm-release.md", "run")]
     assert "name" not in pool[0] and pool[0]["excerpt_chars"] > 0
@@ -315,3 +330,56 @@ def test_run_errors(
     assert code == 2
     assert message in capsys.readouterr().err
     assert not (eval_folder / "results").exists()
+
+
+@pytest.mark.parametrize(
+    "case, want_code, want_line",
+    [
+        pytest.param("pass", 0, "xena-vm pass: 0 of ", id="pass"),
+        pytest.param("slow", 1, "speed FAIL", id="slow"),
+        pytest.param("no-tagged", 1, "xena-vm FAIL: 0 of 0", id="no-tagged"),
+    ],
+)
+def test_limits(
+    embedder,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    case: str,
+    want_code: int,
+    want_line: str,
+):
+    # given
+    monkeypatch.setattr(eval_cli, "Embedder", lambda: embedder)
+    if case == "slow":
+        monkeypatch.setattr(eval_limits, "SPEED_MAX_MS", 0)
+    if case == "no-tagged":
+        monkeypatch.setattr(eval_public, "VM_NOTE", "# Release Steps\n\ntag the release candidate\n")
+
+    # when
+    code = cli.main(["eval", "limits", "--filler", "20", "--rounds", "1"])
+
+    # then
+    out = capsys.readouterr().out
+    assert code == want_code, out
+    lines = out.splitlines()
+    assert lines[0].startswith("indexed ")
+    for name in (*LIMIT_LINES, "freshness"):
+        assert any(line.startswith(name) for line in lines), name
+    assert any(line.startswith(want_line) for line in lines), out
+
+
+@pytest.mark.parametrize(
+    "flag, value, message",
+    [
+        pytest.param("--rounds", "0", "--rounds: must be at least 1", id="rounds-zero"),
+        pytest.param("--filler", "-1", "--filler: must be at least 0", id="filler-negative"),
+    ],
+)
+def test_limits_errors(capsys: pytest.CaptureFixture[str], flag: str, value: str, message: str):
+    # when
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["eval", "limits", flag, value])
+
+    # then
+    assert exit_info.value.code == 2
+    assert message in capsys.readouterr().err

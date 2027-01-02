@@ -69,12 +69,16 @@ def set_sessions(folder: Path, name: str) -> set[str]:
 
 
 def frozen_config(folder: Path) -> Config:
+    return config_mod.load(frozen_config_path(folder))
+
+
+def frozen_config_path(folder: Path) -> Path:
     if os.environ.get("ANCHORHOLD_VAULT") or os.environ.get("ANCHORHOLD_DB"):
         raise EvalError("reading frozen config: ANCHORHOLD_VAULT or ANCHORHOLD_DB is set")
     path = folder / "config.yaml"
     if not path.is_file():
         raise EvalError(f"reading frozen config: no config.yaml in {folder}; run anchorhold eval freeze")
-    return config_mod.load(path)
+    return path
 
 
 def check_open(folder: Path, doing: str) -> None:

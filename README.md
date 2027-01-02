@@ -427,3 +427,34 @@ Files in the folder, one JSON object per line:
   `both`, `miss` or `run`), `excerpt_chars`.
 - `grades.jsonl`, written by the grading tool; `grades.frozen`; and `split.json`
   (`{"seed", "tune", "score"}`).
+
+#### Running the test
+
+`anchorhold eval run` replays the prompts of one set through automatic read, one session at a time
+and in turn order, as the plugin would, then scores what it added against the grades.
+
+```bash
+uv run anchorhold eval run --name baseline
+uv run anchorhold eval run --name stricter --settings stricter.yaml --set tune
+```
+
+It prints the helpful-hit rate (prompts with a helpful grade that got a helpful section), the noise
+rate (prompts that got a neutral or distracting section), the distracting rate, precision, wasted
+tokens per prompt, how often a shortened excerpt was still enough, the sections added in more than
+10% of sessions, and every added section that has no grade yet. Those ungraded sections are also
+appended to `pool.jsonl` with `from: run`, so they can be graded. `--set` picks `tune` or `score`
+(the default). A run never writes to the recall log.
+
+`--settings` names a YAML file of recall settings laid over the frozen `config.yaml`. Only settings
+under `recall:` can change, and each is checked as in `config.yaml`:
+
+```yaml
+recall:
+  min_similarity: 0.5
+  agents: false
+```
+
+Each run is saved as `results/<name>.json` in the eval folder, replacing any earlier run of that
+name. It records the git commit and whether the checkout had changes, the settings given and the
+settings in effect, the model, every prompt's outcome, time and added sections, and the scores. It
+holds note text and paths, so it stays in the private eval folder and is never committed.

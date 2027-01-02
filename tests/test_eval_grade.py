@@ -132,7 +132,7 @@ def test_grade_pairs(folder: Path, case: str, lines: list[str], want: list[tuple
     # then
     rows = eval_data.read_jsonl(folder / "grades.jsonl")
     assert [(r["heading"], r["grade"], r["excerpt_enough"]) for r in rows] == want
-    assert count == len(want)
+    assert count == len({heading for heading, _, _ in want})
     for row in rows:
         assert datetime.fromisoformat(row["graded_at"]).utcoffset().total_seconds() == 0
     if case == "helpful-cut-excerpt":

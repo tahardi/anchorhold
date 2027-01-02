@@ -31,7 +31,7 @@ def grade_pairs(folder: Path, read: Callable[[str], str] = input, show: Callable
     suggestions = {pair_key(row): row for row in read_jsonl(folder / "suggestions.jsonl")}
     grades = graded(folder)
     place = next((n for n, pair in enumerate(order) if pair_key(pair) not in grades), len(order))
-    count = 0
+    done: set[tuple[str, str, str, str]] = set()
     while place < len(order):
         pair = order[place]
         key = pair_key(pair)
@@ -60,9 +60,9 @@ def grade_pairs(folder: Path, read: Callable[[str], str] = input, show: Callable
         }
         append_jsonl(folder / "grades.jsonl", [row])
         grades[key] = row
-        count += 1
+        done.add(key)
         place += 1
-    return count
+    return len(done)
 
 
 def remaining(folder: Path) -> int:

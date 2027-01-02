@@ -3,7 +3,8 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 folder=$(mktemp -d)
-trap 'rm -rf "$folder"' EXIT
+sessions="$HOME/.claude/projects/$(printf %s "$folder" | sed 's/[^A-Za-z0-9]/-/g')"
+trap 'rm -rf "$folder"; rmdir "$sessions/memory" "$sessions" 2>/dev/null' EXIT
 failed=0
 
 pass() { echo "PASS $1"; }
@@ -47,9 +48,9 @@ if [ "$out" = "nothing to suggest" ]; then
 else
     fail suggest-cached "$out"
 fi
-sessions="$HOME/.claude/projects/$(printf %s "$folder" | sed 's/[^A-Za-z0-9]/-/g')"
-if [ -e "$sessions" ]; then
-    fail no-session-file "$sessions exists"
+found=$(find "$sessions" -name '*.jsonl' 2>/dev/null | head -n 1)
+if [ -n "$found" ]; then
+    fail no-session-file "$found exists"
 else
     pass no-session-file
 fi

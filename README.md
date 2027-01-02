@@ -478,8 +478,9 @@ copies the repo's public test vault into a temporary folder, adds a recall-off c
 6,000 made-up sections (`--filler N`), indexes them with the real model, and replays 31 public
 prompts as `--rounds` sessions (default 3). Freshness means a note saved through anchorhold is
 found on the next prompt, and a new note written on disk is found within 60 seconds while the
-index watches the vault. `--settings` takes the same file as `eval run`. It exits 0 only when every
-limit passes.
+index watches the vault. Its xena-vm check also fails when no tagged section was added, so a
+setup that stops reaching the tagged test note fails instead of passing with nothing checked.
+`--settings` takes the same file as `eval run`. It exits 0 only when every limit passes.
 
 It needs only a clone of the repo, so it runs the same on Windows:
 

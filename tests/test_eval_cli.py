@@ -7,7 +7,17 @@ from pathlib import Path
 
 import pytest
 
-from anchorhold import cli, eval_cli, eval_data, eval_freeze, eval_limits, eval_pool, eval_sessions, eval_split
+from anchorhold import (
+    cli,
+    eval_cli,
+    eval_data,
+    eval_freeze,
+    eval_limits,
+    eval_pool,
+    eval_public,
+    eval_sessions,
+    eval_split,
+)
 from anchorhold import config as config_mod
 from anchorhold.config import Config
 from anchorhold.eval_data import EvalError
@@ -323,23 +333,27 @@ def test_run_errors(
 
 
 @pytest.mark.parametrize(
-    "max_ms, want_code, want_speed",
+    "case, want_code, want_line",
     [
-        pytest.param(3000, 0, "speed pass", id="pass"),
-        pytest.param(0, 1, "speed FAIL", id="slow"),
+        pytest.param("pass", 0, "xena-vm pass: 0 of ", id="pass"),
+        pytest.param("slow", 1, "speed FAIL", id="slow"),
+        pytest.param("no-tagged", 1, "xena-vm FAIL: 0 of 0", id="no-tagged"),
     ],
 )
 def test_limits(
     embedder,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    max_ms: int,
+    case: str,
     want_code: int,
-    want_speed: str,
+    want_line: str,
 ):
     # given
     monkeypatch.setattr(eval_cli, "Embedder", lambda: embedder)
-    monkeypatch.setattr(eval_limits, "SPEED_MAX_MS", max_ms)
+    if case == "slow":
+        monkeypatch.setattr(eval_limits, "SPEED_MAX_MS", 0)
+    if case == "no-tagged":
+        monkeypatch.setattr(eval_public, "VM_NOTE", "# Release Steps\n\ntag the release candidate\n")
 
     # when
     code = cli.main(["eval", "limits", "--filler", "20", "--rounds", "1"])
@@ -351,7 +365,7 @@ def test_limits(
     assert lines[0].startswith("indexed ")
     for name in (*LIMIT_LINES, "freshness"):
         assert any(line.startswith(name) for line in lines), name
-    assert any(line.startswith(want_speed) for line in lines)
+    assert any(line.startswith(want_line) for line in lines), out
 
 
 @pytest.mark.parametrize(

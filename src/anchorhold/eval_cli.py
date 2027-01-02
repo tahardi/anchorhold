@@ -200,6 +200,7 @@ def check_limits(args: argparse.Namespace, embedder: Embedder | None = None) -> 
             print(f"indexed {sections:,} sections in {time.perf_counter() - start:.1f} s", flush=True)
             rows, first_ms = eval_replay.replay(conn, cfg, embedder, prompts)
             limits = eval_limits.check_rows(rows, cfg, first_ms)
+            limits["xena_vm"]["pass"] = limits["xena_vm"]["pass"] and limits["xena_vm"]["checked"] > 0
             limits["freshness"] = eval_limits.check_freshness(cfg, conn, embedder, "public")
         finally:
             conn.close()

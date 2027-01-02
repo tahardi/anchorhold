@@ -80,6 +80,13 @@ def test_load_version(frozen: Path, tmp_path: Path, settings: str | None, want_s
             id="unknown-key",
         ),
         pytest.param(
+            "not-mapping",
+            "recall: 3\n",
+            EvalError,
+            "reading settings: recall must be a mapping of settings",
+            id="not-mapping",
+        ),
+        pytest.param(
             "bad-value",
             "recall:\n  min_similarity: 2\n",
             ConfigError,

@@ -33,35 +33,63 @@ def _grade(prompt_id: str, path: str, grade: str, **fields) -> dict:
     return {"prompt_id": prompt_id, "vault": "personal", "path": path, "heading": heading, "grade": grade, **fields}
 
 
-def test_score():
-    # given
-    rows = [
-        _row("s1:0", _added("tomatoes.md")),
-        _row("s1:1", _added("cats.md", cut=True), _added("bread.md", chars=400)),
-        _row("s1:2"),
-        _row("s2:0", _added("bread.md", chars=400)),
-    ]
-    grades = [
-        _grade("s1:0", "tomatoes.md", "essential"),
-        _grade("s1:1", "cats.md", "useful", excerpt_enough=False),
-        _grade("s1:1", "bread.md", "distracting"),
-        _grade("s2:0", "bread.md", "neutral"),
-        _grade("s2:0", "tomatoes.md", "useful"),
-    ]
+MIXED_ROWS = [
+    _row("s1:0", _added("tomatoes.md")),
+    _row("s1:1", _added("cats.md", cut=True), _added("bread.md", chars=400)),
+    _row("s1:2"),
+    _row("s2:0", _added("bread.md", chars=400)),
+]
+MIXED_GRADES = [
+    _grade("s1:0", "tomatoes.md", "essential"),
+    _grade("s1:1", "cats.md", "useful", excerpt_enough=False),
+    _grade("s1:1", "bread.md", "distracting"),
+    _grade("s2:0", "bread.md", "neutral"),
+    _grade("s2:0", "tomatoes.md", "useful"),
+]
+ZERO = {
+    "helpful_hit_rate": 0.0,
+    "noise_rate": 0.0,
+    "distracting_rate": 0.0,
+    "precision": 0.0,
+    "wasted_tokens": 0.0,
+    "excerpt_enough": 0.0,
+}
 
+
+@pytest.mark.parametrize(
+    "rows, grades, want",
+    [
+        pytest.param(
+            MIXED_ROWS,
+            MIXED_GRADES,
+            {
+                "prompts": 4,
+                "helpful_prompts": 3,
+                "hits": 2,
+                "helpful_hit_rate": 66.7,
+                "noise_rate": 50.0,
+                "distracting_rate": 25.0,
+                "precision": 50.0,
+                "wasted_tokens": 50.0,
+                "excerpt_enough": 50.0,
+            },
+            id="mixed",
+        ),
+        pytest.param(
+            [_row("s1:0", _added("tomatoes.md", chars=400))],
+            [],
+            {**ZERO, "prompts": 1, "helpful_prompts": 0, "added": 1, "noisy_prompts": 0},
+            id="ungraded-added",
+        ),
+        pytest.param([], MIXED_GRADES, {**ZERO, "prompts": 0, "helpful_prompts": 0, "added": 0}, id="empty"),
+    ],
+)
+def test_score(rows: list[dict], grades: list[dict], want: dict):
     # when
     metrics = score(rows, grades)
 
     # then
-    assert metrics["prompts"] == 4
-    assert metrics["helpful_prompts"] == 3
-    assert metrics["hits"] == 2
-    assert metrics["helpful_hit_rate"] == 66.7
-    assert metrics["noise_rate"] == 50.0
-    assert metrics["distracting_rate"] == 25.0
-    assert metrics["precision"] == 50.0
-    assert metrics["wasted_tokens"] == 50.0
-    assert metrics["excerpt_enough"] == 50.0
+    assert {key: metrics[key] for key in want} == want
 
 
 @pytest.mark.parametrize(

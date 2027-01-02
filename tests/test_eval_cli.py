@@ -252,6 +252,31 @@ def test_run(eval_folder: Path, embedder, monkeypatch: pytest.MonkeyPatch, capsy
     assert len(eval_data.read_jsonl(eval_folder / "pool.jsonl")) == 1
 
 
+def test_run_settings(
+    eval_folder: Path,
+    embedder,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    # given
+    monkeypatch.setattr(eval_cli, "Embedder", lambda: embedder)
+    (eval_folder / "split.json").write_text('{"seed": 0, "tune": ["s2"], "score": ["s1"]}', encoding="utf-8")
+    settings = tmp_path / "settings.yaml"
+    settings.write_text("recall:\n  min_similarity: 0.6\n", encoding="utf-8", newline="")
+    argv = ["eval", "run", "--name", "strict", "--settings", str(settings), "--set", "tune"]
+
+    # when
+    code = cli.main([*argv, "--folder", str(eval_folder)])
+
+    # then
+    assert code == 0
+    result = json.loads((eval_folder / "results" / "strict.json").read_text(encoding="utf-8"))
+    assert result["set"] == "tune"
+    assert result["settings"] == {"min_similarity": 0.6}
+    assert result["recall"]["min_similarity"] == 0.6
+    assert {row["session_id"] for row in result["prompts"]} == {"s2"}
+
+
 @pytest.mark.parametrize(
     "case, message",
     [

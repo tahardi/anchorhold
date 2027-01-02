@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 from datetime import date
 from pathlib import Path
@@ -195,3 +196,122 @@ def test_eval_existing_folder(
     want = f"warning: {folder} can be read by other users; run chmod 700 on it\n" if warns else ""
     assert capsys.readouterr().err == want
     assert folder.stat().st_mode & 0o777 == mode or sys.platform == "win32"
+
+
+RESULT_KEYS = {
+    "name",
+    "commit",
+    "dirty",
+    "time",
+    "set",
+    "settings",
+    "recall",
+    "model",
+    "version",
+    "first_ms",
+    "prompts",
+    "metrics",
+    "magnets",
+    "ungraded",
+}
+PROMPT_KEYS = {"id", "session_id", "turn", "kind", "cwd", "outcome", "ms", "chars", "added"}
+ADDED_KEYS = {"vault", "path", "heading", "similarity", "text", "chars", "cut", "tags", "tags_shown"}
+
+
+def test_run(eval_folder: Path, embedder, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+    # given
+    monkeypatch.setattr(eval_cli, "Embedder", lambda: embedder)
+    argv = ["eval", "run", "--name", "base", "--folder", str(eval_folder)]
+
+    # when
+    code = cli.main(argv)
+
+    # then
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "helpful-hit rate" in out
+    assert "noise rate" in out
+    assert f"saved: {eval_folder / 'results' / 'base.json'}" in out
+    result = json.loads((eval_folder / "results" / "base.json").read_text(encoding="utf-8"))
+    assert set(result) == RESULT_KEYS
+    assert result["name"] == "base"
+    assert result["set"] == "score"
+    assert result["settings"] == {}
+    assert result["recall"]["min_similarity"] == 0.3
+    assert result["model"] == embedder.model_name
+    assert all(set(row) == PROMPT_KEYS for row in result["prompts"])
+    assert all(set(a) == ADDED_KEYS for row in result["prompts"] for a in row["added"])
+    pool = eval_data.read_jsonl(eval_folder / "pool.jsonl")
+    assert [(row["prompt_id"], row["path"], row["from"]) for row in pool] == [("s2:1", "vm-release.md", "run")]
+    assert "name" not in pool[0] and pool[0]["excerpt_chars"] > 0
+
+    # when
+    assert cli.main(argv) == 0
+
+    # then
+    assert len(eval_data.read_jsonl(eval_folder / "pool.jsonl")) == 1
+
+
+def test_run_settings(
+    eval_folder: Path,
+    embedder,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    # given
+    monkeypatch.setattr(eval_cli, "Embedder", lambda: embedder)
+    (eval_folder / "split.json").write_text('{"seed": 0, "tune": ["s2"], "score": ["s1"]}', encoding="utf-8")
+    settings = tmp_path / "settings.yaml"
+    settings.write_text("recall:\n  min_similarity: 0.6\n", encoding="utf-8", newline="")
+    argv = ["eval", "run", "--name", "strict", "--settings", str(settings), "--set", "tune"]
+
+    # when
+    code = cli.main([*argv, "--folder", str(eval_folder)])
+
+    # then
+    assert code == 0
+    result = json.loads((eval_folder / "results" / "strict.json").read_text(encoding="utf-8"))
+    assert result["set"] == "tune"
+    assert result["settings"] == {"min_similarity": 0.6}
+    assert result["recall"]["min_similarity"] == 0.6
+    assert {row["session_id"] for row in result["prompts"]} == {"s2"}
+
+
+@pytest.mark.parametrize(
+    "case, message",
+    [
+        pytest.param("bad-name", "saving results: name must be letters, digits, '.', '_' or '-'", id="bad-name"),
+        pytest.param("no-split", "reading split.json: not found", id="no-split"),
+        pytest.param(
+            "bad-settings",
+            "reading settings: only recall settings can change, found 'index'",
+            id="bad-settings",
+        ),
+    ],
+)
+def test_run_errors(
+    eval_folder: Path,
+    embedder,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    case: str,
+    message: str,
+):
+    # given
+    monkeypatch.setattr(eval_cli, "Embedder", lambda: embedder)
+    argv = ["eval", "run", "--name", "../x" if case == "bad-name" else "base", "--folder", str(eval_folder)]
+    if case == "no-split":
+        (eval_folder / "split.json").unlink()
+    if case == "bad-settings":
+        settings = tmp_path / "settings.yaml"
+        settings.write_text("index:\n  exclude: []\n", encoding="utf-8", newline="")
+        argv += ["--settings", str(settings)]
+
+    # when
+    code = cli.main(argv)
+
+    # then
+    assert code == 2
+    assert message in capsys.readouterr().err
+    assert not (eval_folder / "results").exists()

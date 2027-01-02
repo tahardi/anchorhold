@@ -35,5 +35,8 @@ def with_settings(data: dict, recall: dict) -> Config:
 
 
 def load_version(folder: Path, settings: Path | None = None) -> Config:
-    data = config_mod._parse(frozen_config_path(folder))
-    return with_settings(data, read_settings(settings) if settings else {})
+    return frozen_version(folder, read_settings(settings) if settings else {})
+
+
+def frozen_version(folder: Path, recall: dict) -> Config:
+    return with_settings(config_mod._parse(frozen_config_path(folder)), recall)

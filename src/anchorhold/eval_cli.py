@@ -95,7 +95,7 @@ def run_version(args: argparse.Namespace, embedder: Embedder | None = None) -> i
         raise EvalError("saving results: name must be letters, digits, '.', '_' or '-'")
     folder = args.folder or DEFAULT_FOLDER
     settings = eval_version.read_settings(args.settings) if args.settings else {}
-    cfg = eval_version.load_version(folder, args.settings)
+    cfg = eval_version.frozen_version(folder, settings)
     sessions = set_sessions(folder, args.set)
     prompts = [p for p in read_jsonl(folder / "prompts.jsonl") if p["session_id"] in sessions]
     embedder = embedder or Embedder()
